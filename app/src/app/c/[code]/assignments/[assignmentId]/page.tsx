@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { CalendarClock, ClipboardList, Clock, ListChecks } from 'lucide-react';
 import { auth } from '@/modules/auth/auth';
 import { authHref } from '@/modules/auth/callback';
-import { isAtStudentCap, limitsForUser } from '@/modules/billing/entitlements';
+import { entitledHolder, isAtStudentCap, limitsForUser } from '@/modules/billing/entitlements';
 import { prisma } from '@/shared/db';
 import { getAssignmentInvitation } from '@/modules/classes/service';
 import { assignmentStudentPath } from '@/modules/classes/assignmentLinks';
@@ -72,7 +72,7 @@ export default async function AssignmentLandingPage({ params, searchParams }: {
     where: { class: { ownerId: cls.ownerId, archived: false } },
   });
   const full = isAtStudentCap({
-    limits: limitsForUser(cls.owner),
+    limits: limitsForUser(entitledHolder(cls.owner)),
     studentsInClass: cls._count.memberships,
     studentsAcrossClasses,
   });

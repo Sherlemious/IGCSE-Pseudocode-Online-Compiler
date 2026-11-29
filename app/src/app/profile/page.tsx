@@ -9,6 +9,8 @@ import ProfileNameEditor from './_components/ProfileNameEditor';
 import ThemeManager from './_components/ThemeManager';
 import RoleSwitcher from './_components/RoleSwitcher';
 import { planBadge } from '@/modules/billing/planDisplay';
+import { isAdmin } from '@/modules/admin/isAdmin';
+import { holderWithAdminAccess } from '@/modules/billing/entitlements';
 
 export const metadata: Metadata = {
   title: 'Profile',
@@ -46,12 +48,17 @@ export default async function ProfilePage() {
   if (!user) redirect('/auth/signin');
 
   const isAdminUser = user.role === 'ADMIN';
-  const badge = planBadge({
-    plan: user.plan,
-    planTier: user.planTier,
-    legacyCapacity: user.legacyCapacity,
-    planExpiresAt: user.planExpiresAt,
-  });
+  const entitled = holderWithAdminAccess(
+    {
+      plan: user.plan,
+      trialEndsAt: null,
+      planTier: user.planTier,
+      legacyCapacity: user.legacyCapacity,
+      planExpiresAt: user.planExpiresAt,
+    },
+    isAdmin(user.email, user.role, session.user.emailTrusted),
+  )!;
+  const badge = planBadge(entitled);
   const roleKey = user.role as keyof typeof ROLE_CONFIG;
   const roleConf = ROLE_CONFIG[roleKey] ?? ROLE_CONFIG.STUDENT;
   const RoleIcon = roleConf.Icon;

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { auth } from '@/modules/auth/auth';
 import { prisma } from '@/shared/db';
 import { normalizeShareCode } from '@/shared/lib/shareCode';
-import { isAtStudentCap, limitsForUser, OWNER_PLAN_SELECT, resolveTier } from '@/modules/billing/entitlements';
+import { entitledHolder, isAtStudentCap, limitsForUser, OWNER_PLAN_SELECT, resolveTier } from '@/modules/billing/entitlements';
 import { GraduationCap, User, AlertCircle, Check } from 'lucide-react';
 import JoinClassButton from '@/modules/classes/JoinClassButton';
 
@@ -74,7 +74,8 @@ export default async function JoinClassLandingPage({ params }: Props) {
 
   const isOwner = cls.ownerId === session.user.id;
   const alreadyMember = cls.memberships.length > 0;
-  const limits = limitsForUser(cls.owner);
+  const owner = entitledHolder(cls.owner);
+  const limits = limitsForUser(owner);
   const studentsAcrossClasses = await prisma.classMembership.count({
     where: { class: { ownerId: cls.ownerId, archived: false } },
   });
@@ -83,7 +84,7 @@ export default async function JoinClassLandingPage({ params }: Props) {
     studentsInClass: cls._count.memberships,
     studentsAcrossClasses,
   });
-  const unlocksLibrary = resolveTier(cls.owner) !== 'free';
+  const unlocksLibrary = resolveTier(owner) !== 'free';
 
   return (
     <Shell>

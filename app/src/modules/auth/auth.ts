@@ -12,6 +12,7 @@ import { SITE_NAME } from '@/shared/lib/seo';
 import { logger } from '@/shared/lib/logger';
 import { hardenOAuthLink } from './emailVerification';
 import { clientIp, rateLimit } from '@/shared/lib/rateLimit';
+import { isAdmin } from '@/modules/admin/isAdmin';
 
 /** Shown by AuthForm as "too many attempts" instead of "wrong password". */
 class TooManySignInAttempts extends CredentialsSignin {
@@ -236,6 +237,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       session.user.hasPaddleSubscription =
         typeof token.hasPaddleSubscription === 'boolean' ? token.hasPaddleSubscription : undefined;
       session.user.emailTrusted = Boolean(token.emailTrusted);
+      if (isAdmin(session.user.email, session.user.role, session.user.emailTrusted)) {
+        session.user.plan = 'PRO';
+        session.user.planTier = 'pro';
+        session.user.legacyCapacity = true;
+        session.user.planExpiresAt = null;
+      }
       return session;
     },
   },

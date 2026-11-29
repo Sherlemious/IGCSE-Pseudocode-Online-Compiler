@@ -8,6 +8,8 @@ import {
   LIMITS,
   LEGACY_STARTER_LIMITS,
   hasPremiumAccess,
+  entitledHolder,
+  holderWithAdminAccess,
   isAtStudentCap,
   isPlanActive,
   teacherBandForStudents,
@@ -241,5 +243,72 @@ describe('hasPremiumAccess', () => {
   it('does NOT inherit from a free or student-pass teacher', () => {
     expect(hasPremiumAccess({ ...plan('FREE'), classOwners: [plan('FREE')] })).toBe(false);
     expect(hasPremiumAccess({ ...plan('FREE'), classOwners: [plan('STUDENT')] })).toBe(false);
+  });
+});
+
+describe('holderWithAdminAccess', () => {
+  it('turns a FREE holder into grandfathered Pro', () => {
+    const holder = holderWithAdminAccess(plan('FREE'), true)!;
+    expect(tierForUser(holder)).toBe('pro');
+    expect(limitsForUser(holder)).toEqual(LIMITS.pro);
+  });
+
+  it('turns a missing holder into grandfathered Pro', () => {
+    const holder = holderWithAdminAccess(null, true)!;
+    expect(tierForUser(holder)).toBe('pro');
+    expect(limitsForUser(holder).maxClasses).toBe(Infinity);
+    expect(limitsForUser(holder).maxStudentsTotal).toBe(Infinity);
+  });
+
+  it('leaves FREE unchanged when the flag is off', () => {
+    expect(holderWithAdminAccess(plan('FREE'), false)).toEqual(plan('FREE'));
+    expect(holderWithAdminAccess(null, false)).toBeNull();
+    expect(tierForUser(holderWithAdminAccess(plan('FREE'), false)!)).toBe('free');
+  });
+
+  it('grants a free student whose class owner is an admin', () => {
+    expect(
+      hasPremiumAccess({
+        ...plan('FREE'),
+        classOwners: [holderWithAdminAccess(plan('FREE'), true)!],
+      }),
+    ).toBe(true);
+  });
+
+  it('treats a FREE row with role ADMIN as Pro', () => {
+    const holder = entitledHolder({ ...plan('FREE'), role: 'ADMIN' });
+    expect(tierForUser(holder)).toBe('pro');
+    expect(limitsForUser(holder)).toEqual(LIMITS.pro);
+  });
+
+  it('treats a trusted ADMIN_EMAILS address as Pro, not an unproven one', () => {
+    const prev = process.env.ADMIN_EMAILS;
+    process.env.ADMIN_EMAILS = 'admin@x.com';
+    try {
+      expect(
+        tierForUser(
+          entitledHolder({
+            ...plan('FREE'),
+            email: 'admin@x.com',
+            role: 'STUDENT',
+            emailVerified: new Date(),
+            password: 'hash',
+          }),
+        ),
+      ).toBe('pro');
+      expect(
+        tierForUser(
+          entitledHolder({
+            ...plan('FREE'),
+            email: 'admin@x.com',
+            role: 'STUDENT',
+            emailVerified: null,
+            password: 'hash',
+          }),
+        ),
+      ).toBe('free');
+    } finally {
+      process.env.ADMIN_EMAILS = prev;
+    }
   });
 });

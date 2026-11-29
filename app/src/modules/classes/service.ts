@@ -3,6 +3,7 @@ import { prisma } from '@/shared/db';
 import { HttpError, badRequest, conflict, notFound } from '@/shared/http/errors';
 import { generateShareCode, normalizeShareCode } from '@/shared/lib/shareCode';
 import {
+  entitledHolder,
   getEntitlements,
   getPremiumAccess,
   isAtStudentCap,
@@ -334,7 +335,7 @@ export async function joinClass(userId: string, code: string, assignmentId?: str
       repo.countClassMembers(cls.id, tx),
       repo.countActiveStudents(cls.ownerId, tx),
     ]);
-    if (isAtStudentCap({ limits: limitsForUser(cls.owner), studentsInClass, studentsAcrossClasses })) {
+    if (isAtStudentCap({ limits: limitsForUser(entitledHolder(cls.owner)), studentsInClass, studentsAcrossClasses })) {
       throw new ClassRequestError(403, 'LIMIT_STUDENTS', 'This class is full. Ask your teacher to make room.');
     }
     await repo.addMember(cls.id, userId, tx);

@@ -1,4 +1,5 @@
 import { revalidateTag, unstable_cache } from 'next/cache';
+import { isAdmin } from '@/modules/admin/isAdmin';
 import { freshPrisma, prisma } from '@/shared/db';
 import type { Plan, Prisma } from '@prisma/client';
 import { LEGACY_STARTER_LIMITS, LIMITS, type Tier, type TierLimits } from './limits';
@@ -64,13 +65,70 @@ export interface PlanHolder {
   legacyCapacity?: boolean | null;
 }
 
-/** Fields needed to resolve a class owner's seat cap. */
+/** Identity fields needed to apply the admin Pro overlay without a DB plan. */
+export interface AdminAccount {
+  email?: string | null;
+  role?: string | null;
+  emailVerified?: Date | null;
+  password?: string | null;
+}
+
+/**
+ * Overlay used when `isAdmin` is true. Grandfathered Pro (unlimited). Never
+ * written to `User.plan` — the admin user list still shows the stored row.
+ */
+export const ADMIN_PRO_HOLDER: PlanHolder = {
+  plan: 'PRO',
+  trialEndsAt: null,
+  planExpiresAt: null,
+  planTier: 'pro',
+  legacyCapacity: true,
+};
+
+/**
+ * When `admin` is true, a missing or FREE holder becomes grandfathered Pro so
+ * an env/role admin is entitled without a Paddle row.
+ */
+export function holderWithAdminAccess(holder: PlanHolder | null, admin: boolean): PlanHolder | null {
+  if (admin) return ADMIN_PRO_HOLDER;
+  return holder;
+}
+
+export function entitlementsForHolder(
+  holder: PlanHolder | null,
+  admin: boolean,
+): { tier: Tier; limits: TierLimits } {
+  const resolved = holderWithAdminAccess(holder, admin);
+  if (!resolved) return { tier: 'free', limits: LIMITS.free };
+  return { tier: tierForUser(resolved), limits: limitsForUser(resolved) };
+}
+
+/**
+ * Same rule as the JWT: a password account is trusted only after verify;
+ * an OAuth-only account (no password) got its address from the provider.
+ * `password` omitted (`undefined`) does not count as trusted.
+ */
+export function isAdminAccount(user: AdminAccount): boolean {
+  const emailTrusted = Boolean(user.emailVerified) || user.password === null || user.password === '';
+  return isAdmin(user.email, user.role, emailTrusted);
+}
+
+/** Resolve seat caps / premium for a class owner, including env admins. */
+export function entitledHolder(owner: PlanHolder & AdminAccount): PlanHolder {
+  return holderWithAdminAccess(owner, isAdminAccount(owner)) ?? owner;
+}
+
+/** Fields needed to resolve a class owner's seat cap (and admin Pro overlay). */
 export const OWNER_PLAN_SELECT = {
   plan: true,
   planTier: true,
   trialEndsAt: true,
   planExpiresAt: true,
   legacyCapacity: true,
+  email: true,
+  role: true,
+  emailVerified: true,
+  password: true,
 } as const;
 
 /** True when a paid plan is present and not past its (optional) expiry. */
@@ -131,13 +189,24 @@ export function isAtStudentCap(opts: {
   return false;
 }
 
+async function adminFromSession(userId: string): Promise<boolean> {
+  try {
+    const { auth } = await import('@/modules/auth/auth');
+    const session = await auth();
+    if (session?.user?.id !== userId) return false;
+    return isAdmin(session.user.email, session.user.role, session.user.emailTrusted);
+  } catch {
+    return false;
+  }
+}
+
 export async function getEntitlements(userId: string): Promise<{ tier: Tier; limits: TierLimits }> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: OWNER_PLAN_SELECT,
   });
-  if (!user) return { tier: 'free', limits: LIMITS.free };
-  return { tier: tierForUser(user), limits: limitsForUser(user) };
+  if (!user) return entitlementsForHolder(null, await adminFromSession(userId));
+  return entitlementsForHolder(user, isAdminAccount(user));
 }
 
 /**
@@ -172,20 +241,25 @@ async function loadPremiumAccess(
       plan: true,
       trialEndsAt: true,
       planExpiresAt: true,
+      email: true,
+      role: true,
+      emailVerified: true,
+      password: true,
       classEnrollments: {
         where: { class: { archived: false } },
         select: {
-          class: { select: { owner: { select: { plan: true, trialEndsAt: true } } } },
+          class: { select: { owner: { select: OWNER_PLAN_SELECT } } },
         },
       },
     },
   });
-  if (!user) return false;
+  if (!user) return adminFromSession(userId);
+  if (isAdminAccount(user)) return true;
   return hasPremiumAccess({
     plan: user.plan,
     trialEndsAt: user.trialEndsAt,
     planExpiresAt: user.planExpiresAt,
-    classOwners: user.classEnrollments.map((m) => m.class.owner),
+    classOwners: user.classEnrollments.map((m) => entitledHolder(m.class.owner)),
   });
 }
 
@@ -193,6 +267,7 @@ export async function getPremiumAccess(
   userId: string,
   db: Pick<Prisma.TransactionClient, 'user'> = prisma,
 ): Promise<boolean> {
+  if (await adminFromSession(userId)) return true;
   if (db !== prisma) return loadPremiumAccess(userId, db);
   return unstable_cache(
     // freshPrisma: this runs right after revalidatePremiumAccess on a grant or
