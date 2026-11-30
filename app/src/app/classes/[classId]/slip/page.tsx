@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { auth } from '@/modules/auth/auth';
 import { SITE_URL } from '@/shared/lib/seo';
-import { findClassSummary } from '@/modules/classes/repo';
+import { assignmentStudentPath } from '@/modules/classes/assignmentLinks';
+import { findClassSummary, findLatestClassWork } from '@/modules/classes/repo';
 import { qrSvg } from '@/shared/lib/qrCode';
 import JoinSlip from '@/modules/classes/JoinSlip';
 
@@ -31,5 +32,31 @@ export default async function JoinSlipPage({ params }: Props) {
     qr = '';
   }
 
-  return <JoinSlip classId={classId} name={cls.name} joinCode={cls.joinCode} joinUrl={joinUrl} qr={qr} />;
+  const latest = await findLatestClassWork(classId);
+  const questionTitle = latest?.exam.questions[0]?.question.title ?? latest?.exam.title ?? null;
+  const work = latest && questionTitle
+    ? {
+        questionTitle,
+        studentUrl: `${SITE_URL}${assignmentStudentPath(cls.joinCode, latest.id)}`,
+        qr: '',
+      }
+    : null;
+  if (work) {
+    try {
+      work.qr = qrSvg(work.studentUrl);
+    } catch {
+      work.qr = '';
+    }
+  }
+
+  return (
+    <JoinSlip
+      classId={classId}
+      name={cls.name}
+      joinCode={cls.joinCode}
+      joinUrl={joinUrl}
+      qr={qr}
+      work={work}
+    />
+  );
 }

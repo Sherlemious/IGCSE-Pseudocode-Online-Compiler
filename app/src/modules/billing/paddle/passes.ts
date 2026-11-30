@@ -330,6 +330,8 @@ export function isTeacherPlan(plan: string | null | undefined): boolean {
  */
 export function featuredPassOffer(now: Date = new Date()): {
   price: string;
+  /** What checkout charges during the current offer. Null once that offer has ended. */
+  salePrice: string | null;
   was: string;
   perMonth: string;
   until: string;
@@ -340,8 +342,11 @@ export function featuredPassOffer(now: Date = new Date()): {
   if (!pass || pass.kind === 'month') return null;
   const end = seriesEnd(pass.kind, now);
   const months = pass.kind === 'may_june' ? 10 : 6;
+  const early = earlyBirdFor(pass.kind, now);
+  const saleUsd = early ? Number((pass.listUsd * (1 - early.percent / 100)).toFixed(2)) : null;
   return {
     price: formatMajor(pass.listUsd, 'USD'),
+    salePrice: saleUsd != null ? formatMajor(saleUsd, 'USD') : null,
     was: formatMajor(pass.wasUsd, 'USD'),
     perMonth: formatMajor(pass.listUsd / months, 'USD'),
     until: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(end),

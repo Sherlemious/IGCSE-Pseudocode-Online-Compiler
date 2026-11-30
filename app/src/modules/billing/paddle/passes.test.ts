@@ -72,12 +72,18 @@ describe('featuredPassOffer', () => {
   it('prices the May/June pass with the exam date', () => {
     expect(featuredPassOffer(utc(2026, 9, 20))).toEqual({
       price: '$13',
+      salePrice: '$9.10',
       was: '$20',
       perMonth: '$1.30',
       until: '30 June 2027',
       months: 10,
       discountPct: 33,
     });
+  });
+
+  it('drops the sale price once the offer has ended', () => {
+    expect(featuredPassOffer(utc(2026, 11, 1))?.salePrice).toBeNull();
+    expect(featuredPassOffer(utc(2026, 11, 1))?.price).toBe('$13');
   });
 });
 

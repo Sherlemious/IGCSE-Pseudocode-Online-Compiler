@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 
-const { db, repo, exams, catalog } = vi.hoisted(() => ({
+const { db, repo, exams, catalog, stats } = vi.hoisted(() => ({
   db: { $transaction: vi.fn() },
   repo: {
     findClassOwnership: vi.fn(),
@@ -10,7 +10,9 @@ const { db, repo, exams, catalog } = vi.hoisted(() => ({
     createAssignment: vi.fn(),
     findAssignmentOwnership: vi.fn(),
     saveAssignmentEdits: vi.fn(),
+    findLatestClassWork: vi.fn(),
   },
+  stats: { getQuestionSocialStats: vi.fn() },
   exams: { createExam: vi.fn(), findOwnedExam: vi.fn() },
   catalog: { existingCatalogQuestionIds: vi.fn(), getQuestionCatalog: vi.fn() },
 }));
@@ -28,8 +30,9 @@ vi.mock('@/modules/billing/entitlements', () => ({
 }));
 vi.mock('@/modules/billing/featureFlags', () => ({ PREMIUM_GATING_ENABLED: false }));
 vi.mock('@/modules/auth/userRepo', () => ({ promoteToTeacher: vi.fn() }));
+vi.mock('@/modules/practice/loadSocialStats', () => ({ getQuestionSocialStats: stats.getQuestionSocialStats }));
 
-import { assignQuestions, updateAssignment } from './service';
+import { assignQuestions, ensureStarterAssignment, updateAssignment } from './service';
 
 const owned = { ownerId: 'teacher', archived: false, joinCode: 'ABC234', _count: { memberships: 0 } };
 
@@ -226,5 +229,34 @@ describe('updateAssignment', () => {
       status: 400,
     });
     expect(repo.saveAssignmentEdits).not.toHaveBeenCalled();
+  });
+});
+
+describe('ensureStarterAssignment', () => {
+  it('keeps the question a class already has', async () => {
+    repo.findLatestClassWork.mockResolvedValue({
+      id: 'asg-9',
+      exam: { title: 'Week 1', questions: [{ question: { title: 'Add two numbers' } }] },
+    });
+    await expect(ensureStarterAssignment('class-1', 'teacher')).resolves.toMatchObject({
+      created: false,
+      assignmentId: 'asg-9',
+      questionTitle: 'Add two numbers',
+      joinCode: 'ABC234',
+    });
+    expect(catalog.getQuestionCatalog).not.toHaveBeenCalled();
+  });
+
+  it('assigns the easiest catalog question when the class is empty', async () => {
+    repo.findLatestClassWork.mockResolvedValue(null);
+    catalog.getQuestionCatalog.mockResolvedValue([
+      { id: 'q1', title: 'Add two numbers', difficulty: 'EASY', isPremium: false, answerFormat: 'CODE' },
+      { id: 'hard', title: 'Files', difficulty: 'HARD', isPremium: false, answerFormat: 'CODE' },
+    ]);
+    stats.getQuestionSocialStats.mockResolvedValue({});
+    const created = await ensureStarterAssignment('class-1', 'teacher');
+    expect(created.created).toBe(true);
+    expect(created.questionTitle).toBe('Add two numbers');
+    expect(exams.createExam).toHaveBeenCalled();
   });
 });

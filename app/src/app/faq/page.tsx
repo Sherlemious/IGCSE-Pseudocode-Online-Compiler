@@ -89,9 +89,13 @@ export default function FaqPage() {
             <Link href="/compare" className="text-primary hover:text-primary-hover">
               why this compiler
             </Link>
-            .             Open the{' '}
+            . Open the{' '}
             <Link href="/editor" className="text-primary hover:text-primary-hover">
-              pseudocode editor online
+              pseudocode editor
+            </Link>{' '}
+            online, the{' '}
+            <Link href="/igcse-pseudocode-compiler" className="text-primary hover:text-primary-hover">
+              IGCSE pseudocode compiler
             </Link>
             , the{' '}
             <Link href="/" className="text-primary hover:text-primary-hover">

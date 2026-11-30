@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import WelcomeTracker from './WelcomeTracker';
+import PaymentStatusLine from './PaymentStatusLine';
 import { LogoBadge } from '@/shared/brand';
 import { auth } from '@/modules/auth/auth';
 import LearnUnlockedLevels from '@/modules/learn/LearnUnlockedLevels';
@@ -44,7 +45,7 @@ export default async function WelcomePage({ searchParams }: Props) {
               <p className="mono-label text-primary mb-3">Payment confirmed</p>
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-light-text">Your plan is on your account</h1>
               <p className="mt-3 text-sm text-dark-text leading-relaxed">
-                Sign in the way you usually do and everything is unlocked. It can take a minute or two to switch on.
+                Sign in the way you usually do and everything is unlocked. The plan is usually on within a few seconds.
                 Your receipt is on its way to your email.
               </p>
               <p className="mt-3 text-xs text-dark-text leading-relaxed">
@@ -83,6 +84,7 @@ export default async function WelcomePage({ searchParams }: Props) {
               <p className="mt-3 text-sm text-dark-text leading-relaxed">
                 Thanks for subscribing. Your plan is active — a receipt is on its way to your email.
               </p>
+              <PaymentStatusLine />
 
               <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
                 <Link
@@ -109,6 +111,7 @@ export default async function WelcomePage({ searchParams }: Props) {
                 Go straight to the topic you need — every level opens at its first lesson. A receipt
                 is on its way to your email.
               </p>
+              <PaymentStatusLine />
               <LearnUnlockedLevels />
             </>
           )}

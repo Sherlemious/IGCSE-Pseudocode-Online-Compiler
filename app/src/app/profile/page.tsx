@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
 import { auth, signOut } from '@/modules/auth/auth';
-import { prisma } from '@/shared/db';
+import { freshPrisma as prisma } from '@/shared/db'; // uncached: plan must match a payment that just landed
 import { User, Crown, Shield, GraduationCap, BarChart3, LayoutDashboard, LogOut, ChevronRight } from 'lucide-react';
 import ProfileNameEditor from './_components/ProfileNameEditor';
 import ThemeManager from './_components/ThemeManager';

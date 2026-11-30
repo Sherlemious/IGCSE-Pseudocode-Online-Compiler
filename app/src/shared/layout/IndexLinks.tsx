@@ -2,6 +2,8 @@ import Link from '@/shared/ui/HoverPrefetchLink';
 
 const LINKS = [
   { href: '/editor', label: 'Pseudocode editor' },
+  { href: '/cambridge-pseudocode', label: 'Cambridge Pseudocode' },
+  { href: '/igcse-pseudocode-compiler', label: 'IGCSE Pseudocode Compiler' },
   { href: '/tutorial', label: 'O Level tutorial' },
   { href: '/blog', label: 'Blog' },
   { href: '/learn', label: 'Paper 2 Path' },

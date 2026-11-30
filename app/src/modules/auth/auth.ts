@@ -5,6 +5,7 @@ import { PrismaAdapter } from '@auth/prisma-adapter';
 import bcrypt from 'bcryptjs';
 import { cookies } from 'next/headers';
 import { freshPrisma as prisma } from '@/shared/db'; // uncached: see freshPrisma
+import { entitlementRefreshDue, markAwaitingPayment, PAYMENT_REFRESH_MS } from './entitlementRefresh';
 import { getResend, FROM_ADDRESS } from './resend';
 import { welcomeEmailHtml, welcomeEmailText } from '@/modules/auth/emails/welcome';
 import { parseSignupRole, SIGNUP_ROLE_COOKIE } from './signupRole';
@@ -125,7 +126,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     },
   },
   callbacks: {
-    async jwt({ token, user, trigger }) {
+    async jwt({ token, user, trigger, session }) {
       const loadEntitlements = async (userId: string) => {
         const fresh = await prisma.user.findUnique({
           where: { id: userId },
@@ -212,11 +213,15 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       // entitlement (checkout, admin plan edit, onboarding, class join) calls
       // session.update() or revalidatePremiumAccess and refreshes immediately,
       // so the window only bounds changes made directly in the database.
-      const REFRESH_MS = 60 * 60 * 1000;
-      const refreshedAt = typeof token.refreshedAt === 'number' ? token.refreshedAt : 0;
-      const stale = Date.now() - refreshedAt > REFRESH_MS;
+      //
+      // Checkout passes `{ awaitingPayment: true }`. That opens a short window of
+      // re-reads, because one refresh that races the webhook would otherwise
+      // cache Free until the hour is up.
+      if (trigger === 'update' && markAwaitingPayment(session)) {
+        token.awaitingPaymentUntil = Date.now() + PAYMENT_REFRESH_MS;
+      }
       // Tokens issued before emailTrusted existed re-read once so env admins keep access.
-      if ((trigger === 'update' || stale || token.emailTrusted === undefined) && token.id) {
+      if (token.id && entitlementRefreshDue(token, trigger, Date.now())) {
         await loadEntitlements(token.id as string);
         token.refreshedAt = Date.now();
       }

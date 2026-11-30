@@ -3,6 +3,7 @@
 import Link from '@/shared/ui/HoverPrefetchLink';
 import { ArrowRight } from 'lucide-react';
 import { COURSE_CHOICES, type CourseChoice } from './courseChoice';
+import { writeExamChoice } from './examChoice';
 import { captureLearn } from './telemetry';
 import type { CourseId } from './types';
 
@@ -70,17 +71,24 @@ export default function CourseChooser({
 function SwitchRow({ choice, fromCourse }: { choice: CourseChoice; fromCourse: CourseId }) {
   return (
     <Link
-      href={choice.href}
-      onClick={() =>
+      href={choice.startHref}
+      onClick={() => {
+        writeExamChoice(choice.id);
         captureLearn('learn_course_switched', {
           from_course: fromCourse,
           to_course: choice.id,
-        })
-      }
-      className={`group inline-flex min-h-11 items-center gap-1.5 self-start rounded-lg px-1 text-sm text-dark-text transition-colors hover:text-primary ${FOCUS}`}
+          source: 'path',
+        });
+      }}
+      className={`group flex min-h-12 items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-left transition-colors hover:border-primary/45 hover:bg-primary/[0.05] ${FOCUS}`}
     >
-      Sitting {choice.exam} {choice.paper} instead?
-      <ArrowRight size={13} aria-hidden className="shrink-0" />
+      <span className="min-w-0">
+        <span className="block text-sm font-medium text-light-text">
+          Sitting {choice.exam}? Start there
+        </span>
+        <span className="block text-xs text-dark-text">{choice.covers}</span>
+      </span>
+      <ArrowRight size={14} aria-hidden className="shrink-0 text-primary" />
     </Link>
   );
 }
@@ -165,12 +173,13 @@ function ChoiceCard({
   return (
     <Link
       href={choice.href}
-      onClick={() =>
+      onClick={() => {
+        writeExamChoice(choice.id);
         captureLearn('learn_course_switched', {
           from_course: fromCourse,
           to_course: choice.id,
-        })
-      }
+        });
+      }}
       className={`${className} ${FOCUS}`}
     >
       {body}

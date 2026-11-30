@@ -14,7 +14,7 @@ import AssignmentTimingPicker, { timingHint } from './AssignmentTimingPicker';
 import { assignmentTimeLimitMin } from './assignPlan';
 import { useOwnedClasses, type OwnedClassOption } from './useOwnedClasses';
 
-export type AssignSurface = 'practice_question' | 'practice_list' | 'class_quick_start';
+export type AssignSurface = 'practice_question' | 'practice_list' | 'class_quick_start' | 'classroom_slip';
 
 export interface AssignResult {
   assignmentId: string;

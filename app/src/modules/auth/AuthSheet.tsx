@@ -34,8 +34,8 @@ export interface AuthSheetProps {
   onBeforeGoogle?: () => void;
   /** Optional explicit skip control; backdrop + Escape always close. */
   skipLabel?: string;
-  /** A second way forward without signing in (e.g. pay without an account), shown under the form. */
-  altAction?: { label: string; hint?: string; onClick: () => void };
+  /** A second way forward without signing in. `emphasis: 'primary'` puts it above the form. */
+  altAction?: { label: string; hint?: string; onClick: () => void; emphasis?: 'primary' };
   /** Controlled signup role. Hides the in-form role picker when set. */
   role?: SignupRole;
 }
@@ -130,6 +130,19 @@ export default function AuthSheet({
             </div>
           )}
 
+          {altAction?.emphasis === 'primary' && (
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={altAction.onClick}
+                className="w-full min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover transition-colors"
+              >
+                {altAction.label}
+              </button>
+              {altAction.hint && <p className="mt-1.5 text-xs text-dark-text">{altAction.hint}</p>}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => void handleGoogle()}
@@ -191,7 +204,7 @@ export default function AuthSheet({
             )}
           </p>
 
-          {altAction && (
+          {altAction && altAction.emphasis !== 'primary' && (
             <div className="mt-4 border-t border-border pt-4 text-center">
               <button
                 type="button"

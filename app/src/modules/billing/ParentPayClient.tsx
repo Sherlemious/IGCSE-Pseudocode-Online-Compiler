@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { usePostHog } from 'posthog-js/react';
 import PaddleProvider, { usePaddle } from './PaddleProvider';
+import PassMarkSample from './PassMarkSample';
 import { PassPriceQuote } from './PassPriceLine';
 import type { featuredPassOffer } from './paddle/passes';
 
@@ -75,6 +76,10 @@ function ParentPay({ token, studentName, offer, passLabel, priceId, discountCode
         <li>&#10003; Timed exams, so the real paper is not the first time against the clock</li>
       </ul>
 
+      <div className="mt-4">
+        <PassMarkSample where="parent" />
+      </div>
+
       <div className="mt-5 rounded-xl border border-warning/30 bg-warning/5 p-3 text-sm">
         <PassPriceQuote offer={offer} />
         <p className="mt-1.5 text-dark-text">
@@ -88,7 +93,7 @@ function ParentPay({ token, studentName, offer, passLabel, priceId, discountCode
         disabled={!paddle || !priceId}
         className="mt-6 w-full rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-white hover:bg-primary-hover transition-colors disabled:opacity-60"
       >
-        Pay for {studentName ? `${studentName}'s` : 'the'} pass
+        Pay {offer.salePrice ? `${offer.salePrice} ` : ''}for {studentName ? `${studentName}'s` : 'the'} pass
       </button>
       <p className="mt-3 text-xs text-dark-text leading-relaxed">
         Card, PayPal or Google Pay through Paddle, our payment provider. You don&apos;t need an account. The

@@ -31,7 +31,7 @@ export default function PassPriceLine({ offer }: { offer: Offer }) {
 /** The same line, for a page that already sits inside a `PaddleProvider`. */
 export function PassPriceQuote({ offer }: { offer: Offer }) {
   const paddle = usePaddle();
-  const [quote, setQuote] = useState<{ formatted: string; perMonth: string | null } | null>(null);
+  const [quote, setQuote] = useState<{ formatted: string; sale: string | null; perMonth: string | null } | null>(null);
 
   useEffect(() => {
     if (!paddle) return;
@@ -52,9 +52,16 @@ export function PassPriceQuote({ offer }: { offer: Offer }) {
         const item = preview.data.details.lineItems.find((i) => i.price.id === priceId);
         if (!item) return;
         const amount = amountFromPaddleTotal(item.totals.total, preview.data.currencyCode);
+        const currency = preview.data.currencyCode;
+        const bird = featuredPass() ? earlyBirdFor(featuredPass()!.kind) : null;
+        const sale =
+          bird && amount != null
+            ? formatMajor(amount * (1 - bird.percent / 100), currency)
+            : null;
         setQuote({
           formatted: item.formattedTotals.total,
-          perMonth: amount ? formatMajor(amount / offer.months, preview.data.currencyCode) : null,
+          sale,
+          perMonth: amount ? formatMajor(amount / offer.months, currency) : null,
         });
       })
       .catch(() => {
@@ -69,25 +76,25 @@ export function PassPriceQuote({ offer }: { offer: Offer }) {
   const earlyBird = pass ? earlyBirdFor(pass.kind) : null;
   const earlyLine = earlyBird && (
     <span className="mt-1 block text-success">
-      {earlyBird.label}: {earlyBird.percent}% off until {earlyBird.endsLabel}, taken off at checkout.
+      {earlyBird.label} until {earlyBird.endsLabel}. The price above is what checkout charges.
     </span>
   );
-  if (quote) {
-    return (
-      <p className="text-light-text">
-        <span className="text-lg font-semibold">{quote.formatted}</span> once, open until {offer.until}.
-        {quote.perMonth && <span className="text-dark-text"> About {quote.perMonth} a month.</span>}
-        {earlyLine}
-      </p>
-    );
-  }
+  const headline = quote?.sale ?? offer.salePrice;
+  const struck = headline ? (quote?.formatted ?? offer.price) : null;
+  const shown = headline ?? quote?.formatted ?? offer.price;
   return (
     <p className="text-light-text">
-      <span className="text-lg font-semibold">{offer.price}</span> once, open until {offer.until}.{' '}
-      <span className="text-dark-text">
-        List price in USD; checkout shows your local price. About {offer.perMonth} a month, {offer.discountPct}% off
-        paying monthly (was {offer.was}).
-      </span>
+      <span className="text-lg font-semibold">{shown}</span>
+      {struck && <span className="ml-2 text-sm text-dark-text line-through">{struck}</span>} once, open until{' '}
+      {offer.until}.
+      {!headline && quote?.perMonth && <span className="text-dark-text"> About {quote.perMonth} a month.</span>}
+      {!headline && !quote && (
+        <span className="text-dark-text">
+          {' '}
+          List price in USD; checkout shows your local price. About {offer.perMonth} a month, {offer.discountPct}% off
+          paying monthly (was {offer.was}).
+        </span>
+      )}
       {earlyLine}
     </p>
   );

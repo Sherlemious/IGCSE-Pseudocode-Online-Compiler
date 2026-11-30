@@ -20,6 +20,7 @@ vi.mock('@/modules/billing/entitlements', () => ({
 vi.mock('@/modules/billing/featureFlags', () => ({ PREMIUM_GATING_ENABLED: false }));
 vi.mock('@/modules/auth/userRepo', () => ({ promoteToTeacher: vi.fn() }));
 vi.mock('@/modules/telemetry/serverCapture', () => ({ captureServerEvent: capture }));
+vi.mock('@/modules/practice/loadSocialStats', () => ({ getQuestionSocialStats: vi.fn() }));
 
 import { ensureFirstClass, FIRST_CLASS_NAME } from './service';
 

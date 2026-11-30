@@ -250,16 +250,22 @@ function PricingViewInner({
 
         {needsSignInForCheckout && (
           <div className="mb-8 mx-auto max-w-xl rounded-2xl border border-primary/30 bg-primary/[0.06] p-5 text-center">
-            <p className="text-sm font-semibold text-light-text">Sign in first so the plan goes on your account</p>
+            <p className="text-sm font-semibold text-light-text">
+              {checkoutForTeacher ? 'Sign in first so the plan goes on your account' : 'Pay now, or sign in so it goes on your account'}
+            </p>
             <p className="mt-1 text-xs text-dark-text">
               {checkoutForTeacher
                 ? 'Use the account you teach with. Checkout opens right after, and the plan covers your classes on that account.'
-                : 'Use the account you study with. Checkout opens right after, and levels 4–10 unlock on that account.'}
+                : 'Checkout opens either way. Signing in puts levels 4–10 on the account you study with.'}
             </p>
             {!checkoutForTeacher && (
-              <p className="mt-1 text-xs text-dark-text">
-                No card? Sign in and you can send a parent a link to pay from their phone.
-              </p>
+              <button
+                type="button"
+                onClick={payAsGuest}
+                className="mt-3 inline-flex items-center min-h-10 px-4 rounded-lg bg-primary text-sm font-semibold text-white hover:bg-primary-hover"
+              >
+                Pay without an account
+              </button>
             )}
             <button
               type="button"
@@ -267,18 +273,24 @@ function PricingViewInner({
                 ph?.capture('pricing_signin_prompt_clicked', { source: checkoutFrom ?? 'unknown', paddle_env: paddleEnv });
                 setCheckoutAuthOpen(true);
               }}
-              className="mt-3 inline-flex items-center gap-1.5 min-h-10 px-4 rounded-lg bg-primary/15 text-primary text-sm font-medium hover:bg-primary/25"
+              className={`mt-3 inline-flex items-center gap-1.5 min-h-10 px-4 rounded-lg text-sm font-medium ${
+                checkoutForTeacher
+                  ? 'bg-primary/15 text-primary hover:bg-primary/25'
+                  : 'ml-2 border border-border text-light-text hover:bg-surface'
+              }`}
             >
               <UserPlus size={14} />
               Sign in to continue
             </button>
-            <button
-              type="button"
-              onClick={payAsGuest}
-              className="mt-3 ml-2 inline-flex items-center min-h-10 px-4 rounded-lg border border-border text-sm font-medium text-light-text hover:bg-surface"
-            >
-              Pay without an account
-            </button>
+            {checkoutForTeacher && (
+              <button
+                type="button"
+                onClick={payAsGuest}
+                className="mt-3 ml-2 inline-flex items-center min-h-10 px-4 rounded-lg border border-border text-sm font-medium text-light-text hover:bg-surface"
+              >
+                Pay without an account
+              </button>
+            )}
           </div>
         )}
 
@@ -287,17 +299,18 @@ function PricingViewInner({
             ariaLabel={checkoutForTeacher ? 'Sign in to buy a teacher plan' : 'Sign in to unlock the Student plan'}
             headerLabel={checkoutForTeacher ? 'Teacher plan' : 'Student plan'}
             headerIcon={UserPlus}
-            title="Sign in, then we'll open checkout."
+            title={checkoutForTeacher ? "Sign in, then we'll open checkout." : 'Pay for the pass'}
             description={
               checkoutForTeacher
                 ? 'The plan attaches to the account you sign in with, so use the one you teach with.'
-                : 'The plan attaches to the account you sign in with, so use the one you study with.'
+                : 'Pay with the email you have a card for. Or sign in below and the pass goes on that account.'
             }
             signInSource="pricing_checkout"
             role={checkoutForTeacher ? 'TEACHER' : 'STUDENT'}
             altAction={{
               label: 'Pay without an account',
               hint: 'We put the plan on an account for the email you pay with and email you a link to set a password.',
+              emphasis: checkoutForTeacher ? undefined : 'primary',
               onClick: payAsGuest,
             }}
             googleCallbackUrl={checkoutReturnPath}

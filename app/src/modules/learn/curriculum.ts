@@ -49,13 +49,16 @@ export const IGCSE_PAPER_2: LearnCourse = {
           title: 'OUTPUT a string',
           type: 'run',
           minutes: 4,
-          why: 'Paper 2 algorithms are marked by what they print. OUTPUT is how the examiner sees your result.',
+          why: 'The examiner only sees what the algorithm prints. This lesson is one OUTPUT, so you can see that line before anything else is added.',
           docsAnchor: 'first-program',
-          body: `The simplest Cambridge program prints a line. Write **OUTPUT** then a string in double quotes.
+          body: `The program on the right is already written. You do not start from a blank page.
 
-Keywords are **UPPERCASE** in the exam. This interpreter also accepts lowercase, but write the Cambridge form.
+**OUTPUT** means “show this”. The words inside the quotes are exactly what appears. Nothing else on that line is printed.
 
-Press **Run**, then **Check**.`,
+1. Press **Run**. The screen should show \`Hello, World!\`
+2. Press **Check**. Check compares that line with the answer for this lesson. When it matches, you are done.
+
+Write **OUTPUT** in capitals, the way the exam does. Keep the quotes. Do not add brackets.`,
           trap: 'Do not write `print()` or `console.log`. Those are Python / JavaScript — use OUTPUT.',
           starterCode: `OUTPUT "Hello, World!"`,
           solutionCode: `OUTPUT "Hello, World!"`,
@@ -108,14 +111,18 @@ OUTPUT "Your score is ", Score`,
           title: 'OUTPUT a number and text',
           type: 'run',
           minutes: 4,
-          why: 'Paper 2 prints identifiers as well as strings. A comma separates OUTPUT items on the same line.',
+          why: 'Paper 2 prints stored values as well as words. A comma puts them on the same line.',
           docsAnchor: 'first-program',
-          body: `OUTPUT can print a number, a string, or several items separated by commas.
+          body: `OUTPUT can print a value you stored, not only words in quotes.
 
-This program should print two lines:
+\`Score\` is the number 42. \`"Score: "\` is text. The comma joins them on **one** line. The comma does not add a space — the space sits inside the quotes.
+
+Press **Run**. You should see two lines:
 
 \`42\`
-\`Score: 42\``,
+\`Score: 42\`
+
+The first line is the number on its own. The second line is the words, then the same number. Then press **Check**.`,
           trap: 'The comma does not insert a space. Put the space inside the string: `"Score: "`.',
           starterCode: `DECLARE Score : INTEGER
 Score <- 42

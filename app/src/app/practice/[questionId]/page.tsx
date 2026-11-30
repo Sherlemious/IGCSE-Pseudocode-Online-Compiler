@@ -7,6 +7,7 @@ import remarkGfm from 'remark-gfm';
 import { PREMIUM_GATING_ENABLED } from '@/modules/billing/featureFlags';
 import { getPublicQuestion, getQuestionCatalog } from '@/shared/lib/catalogCache';
 import PracticeQuestionPane from '@/modules/practice/PracticeQuestionPane';
+import PassMarkSample from '@/modules/billing/PassMarkSample';
 import { isMarkable } from '@/modules/practice/examMarking/markSchemes';
 import HintsPanel from '@/modules/practice/HintsPanel';
 import SolutionPanel from '@/modules/practice/SolutionPanel';
@@ -295,6 +296,12 @@ export default async function QuestionPage({ params }: Props) {
             {question.description}
           </ReactMarkdown>
         </div>
+
+        {isMarkable(question) && (
+          <div className="mt-4">
+            <PassMarkSample where="question" />
+          </div>
+        )}
 
         {diagram != null && <FlowchartDiagram doc={diagram} className="h-96 mt-2" ariaLabel={`${question.title} flowchart`} />}
 

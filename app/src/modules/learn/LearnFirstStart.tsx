@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import Link from '@/shared/ui/HoverPrefetchLink';
 import { ArrowRight, Braces, Loader2, Map as MapIcon } from 'lucide-react';
 import { captureEvent } from '@/modules/interpreter/analytics';
+import { COURSE_CHOICES } from './courseChoice';
+import { writeExamChoice } from './examChoice';
+import { IGCSE_COURSE_ID } from './types';
 
 export const LEARN_FIRST_SEEN_KEY = 'learn_first_start_seen';
 
@@ -61,39 +64,52 @@ export default function LearnFirstStart({ onUseCompiler }: Props) {
             New to pseudocode? Start here.
           </h2>
           <p className="mt-1.5 text-sm leading-relaxed text-dark-text">
-            The Paper 2 Path teaches Cambridge pseudocode one short lesson at a time, from OUTPUT to
-            exam-style algorithms. Every exercise is checked for you. The first three levels are free.
+            Pick the exam first. O Level starts by printing one line. A Level starts at records.
+            The first three levels are free, and every exercise is checked for you.
           </p>
 
-          <Link
-            href="/learn/1/output?from=first_visit"
-            onClick={(e) => {
-              // A second tap while the page is loading must not fire the event again.
-              if (opening) {
-                e.preventDefault();
-                return;
-              }
-              setOpening(true);
-              captureEvent('learn_first_start_clicked', { choice: 'learn', destination: 'lesson_1' });
-            }}
-            aria-busy={opening}
-            className={`mt-5 flex items-center gap-3 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-left transition-colors hover:border-primary/50 hover:bg-primary/15 ${opening ? 'opacity-80' : ''}`}
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
-              <MapIcon size={17} aria-hidden="true" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold text-light-text">
-                {opening ? 'Opening Lesson 1…' : 'Start Lesson 1 — Output'}
-              </span>
-              <span className="block text-xs text-dark-text">2-minute first lesson, checked as you go</span>
-            </span>
-            {opening ? (
-              <Loader2 size={16} className="shrink-0 animate-spin text-primary" aria-hidden="true" />
-            ) : (
-              <ArrowRight size={16} className="shrink-0 text-primary" aria-hidden="true" />
-            )}
-          </Link>
+          <div className="mt-5 space-y-2">
+            {COURSE_CHOICES.map((choice) => (
+              <Link
+                key={choice.id}
+                href={`${choice.startHref}?from=first_visit`}
+                onClick={(e) => {
+                  if (opening) {
+                    e.preventDefault();
+                    return;
+                  }
+                  setOpening(true);
+                  writeExamChoice(choice.id);
+                  captureEvent('learn_first_start_clicked', {
+                    choice: 'learn',
+                    destination: 'lesson_1',
+                    course: choice.id,
+                  });
+                }}
+                aria-busy={opening}
+                className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors ${
+                  choice.id === IGCSE_COURSE_ID
+                    ? 'border-primary/30 bg-primary/10 hover:border-primary/50 hover:bg-primary/15'
+                    : 'border-border hover:bg-background'
+                } ${opening ? 'opacity-80' : ''}`}
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
+                  <MapIcon size={17} aria-hidden="true" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-light-text">
+                    {opening ? 'Opening…' : `${choice.exam} ${choice.paper}`}
+                  </span>
+                  <span className="block text-xs text-dark-text">{choice.audience}</span>
+                </span>
+                {opening ? (
+                  <Loader2 size={16} className="shrink-0 animate-spin text-primary" aria-hidden="true" />
+                ) : (
+                  <ArrowRight size={16} className="shrink-0 text-primary" aria-hidden="true" />
+                )}
+              </Link>
+            ))}
+          </div>
 
           <button
             type="button"

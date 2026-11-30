@@ -4,7 +4,7 @@ import IndexLinks from '@/shared/layout/IndexLinks';
 import { guideHref } from '@/modules/content/guidePages';
 import { SHARE_IMAGE, SITE_URL } from '@/shared/lib/seo';
 
-const TITLE = 'Pseudocode Editor Online | Free Runner for IGCSE & A Level';
+const TITLE = 'Pseudocode Editor | Online for IGCSE & A Level';
 const DESCRIPTION =
   'Free pseudocode editor online. Write, run and trace Cambridge IGCSE 0478 and A Level 9618 pseudocode in the browser — a compiler, runner and IDE with no install.';
 
@@ -56,8 +56,15 @@ const jsonLd = {
   '@context': 'https://schema.org',
   '@graph': [
     {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: SITE_URL },
+        { '@type': 'ListItem', position: 2, name: 'Pseudocode Editor', item: `${SITE_URL}/editor` },
+      ],
+    },
+    {
       '@type': 'WebApplication',
-      name: 'Pseudocode Editor Online',
+      name: 'Pseudocode Editor',
       url: `${SITE_URL}/editor`,
       applicationCategory: 'EducationalApplication',
       operatingSystem: 'Any',
@@ -91,12 +98,12 @@ export default function EditorPage() {
         <div className="rounded-2xl border border-border bg-surface/80 backdrop-blur-sm p-6 sm:p-8 shadow-intense">
           <p className="mono-label text-primary mb-3">Free, in the browser</p>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-light-text">
-            Pseudocode Editor Online
+            Pseudocode Editor
           </h1>
           <p className="text-sm text-dark-text mt-2 leading-relaxed max-w-2xl">
-            A pseudocode editor for Cambridge IGCSE (0478 and 0984), O Level (2210) and AS &amp; A
-            Level (9618). Write pseudocode online, run it, and dry-run it with a trace table. The
-            same page is the compiler.
+            A pseudocode editor online for Cambridge IGCSE (0478 and 0984), O Level (2210) and
+            AS &amp; A Level (9618). Write pseudocode online, run it, and dry-run it with a trace
+            table. The compiler is the same program, on the home page.
           </p>
 
           <div className="mt-6 flex flex-wrap gap-3">
@@ -128,7 +135,15 @@ export default function EditorPage() {
           <h2 className="text-lg font-semibold text-light-text mt-8 mb-2">Pseudocode online</h2>
           <p className="text-sm text-dark-text leading-relaxed">
             Pseudocode online here means the Cambridge language, not a generic flowchart tool.
-            IGCSE and A Level programs use the same editor. The{' '}
+            IGCSE and A Level programs use the same editor. Read{' '}
+            <Link href="/cambridge-pseudocode" className="text-primary hover:text-primary-hover">
+              Cambridge pseudocode
+            </Link>
+            , or open the{' '}
+            <Link href="/igcse-pseudocode-compiler" className="text-primary hover:text-primary-hover">
+              IGCSE pseudocode compiler
+            </Link>
+            . The{' '}
             <Link href="/docs" className="text-primary hover:text-primary-hover">
               Cambridge pseudocode guide
             </Link>{' '}

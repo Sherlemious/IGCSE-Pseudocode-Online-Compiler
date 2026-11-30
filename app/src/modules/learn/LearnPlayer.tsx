@@ -7,6 +7,7 @@ import { useSession } from 'next-auth/react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ArrowLeft, ArrowRight, BookOpen, Check, Code2, Crown, Lock, UserPlus } from 'lucide-react';
+import ExamChoiceBar from './ExamChoiceBar';
 import LearnEditorPane from './LearnEditorPane';
 import LearnFlowchartPane from './LearnFlowchartPane';
 import FlowchartDiagram from '@/modules/flowchart/FlowchartDiagram';
@@ -346,25 +347,46 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
 
           <p className="text-xs text-dark-text mb-4 leading-relaxed">
             {isPaidPreview
-              ? 'Levels 4–10 are part of the Paper 2 Pass. Sign in first to view your unlock options and keep your progress on your account.'
+              ? 'Levels 4–10 are part of the Paper 2 Pass. One payment opens them through the exam. Signing in keeps the progress on your account.'
               : completedCount > 0
                 ? `Level 3 is completely free. Create a free account so your ${completedCount} completed ${lessonsWord} stay saved across devices and you continue right here.`
                 : 'Levels 1 and 2 are open to everyone. From level 3 you need a free account so your progress saves across devices.'}
           </p>
 
           <div className="flex flex-wrap items-center gap-2.5 mb-4">
-            <button
-              type="button"
-              onClick={() => openAuth('account')}
-              className="inline-flex items-center gap-1.5 min-h-10 px-4 rounded-lg bg-primary text-on-primary text-sm font-semibold hover:bg-primary/90 transition-colors"
-            >
-              {isPaidPreview ? <Crown size={14} /> : <UserPlus size={14} />}
-              {isPaidPreview
-                ? `Sign in to unlock ${levelTitle(level)}`
-                : completedCount > 0
+            {isPaidPreview ? (
+              <Link
+                href={studentCheckoutHref('learn_signed_out_gate')}
+                onClick={() =>
+                  captureLearn('learn_upgrade_clicked', learnLessonProps(level, lesson, { source: 'paywall' }))
+                }
+                className="inline-flex items-center gap-1.5 min-h-11 px-4 rounded-lg bg-primary text-sm font-semibold text-white hover:bg-primary-hover"
+              >
+                <Crown size={14} />
+                {studentCheckoutLabel()}
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openAuth('account')}
+                className="inline-flex items-center gap-1.5 min-h-10 px-4 rounded-lg bg-primary text-on-primary text-sm font-semibold hover:bg-primary/90 transition-colors"
+              >
+                <UserPlus size={14} />
+                {completedCount > 0
                   ? `Save progress & start ${levelTitle(level)}`
                   : `Create free account for ${levelTitle(level)}`}
-            </button>
+              </button>
+            )}
+            {isPaidPreview && (
+              <button
+                type="button"
+                onClick={() => openAuth('account')}
+                className="inline-flex items-center gap-1.5 min-h-10 px-3.5 rounded-lg border border-border bg-background text-light-text text-sm font-medium hover:border-primary/40 transition-colors"
+              >
+                <UserPlus size={14} />
+                Sign in
+              </button>
+            )}
 
             {isPaidPreview && tryFreeHref && completedCount === 0 && (
               <Link
@@ -455,7 +477,7 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
                 onClick={() =>
                   captureLearn('learn_upgrade_clicked', learnLessonProps(level, lesson, { source: 'paywall' }))
                 }
-                className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-lg bg-warning/15 text-warning text-sm font-medium hover:bg-warning/25"
+                className="inline-flex items-center gap-1.5 min-h-11 px-4 rounded-lg bg-primary text-sm font-semibold text-white hover:bg-primary-hover"
               >
                 <Crown size={14} />
                 {studentCheckoutLabel()}
@@ -531,6 +553,8 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
           </button>
         )}
       </div>
+
+      <ExamChoiceBar course={course} lessonId={lesson.id} />
 
       {!isQuiz || hasEditor ? (
         <div className="lg:hidden flex shrink-0 border-b border-border bg-surface">

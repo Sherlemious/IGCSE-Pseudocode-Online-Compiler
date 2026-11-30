@@ -14,6 +14,27 @@ export function findClassOwnership(classId: string, db: Db = prisma) {
   });
 }
 
+/** Newest assignment on a class, with the first question students will open. */
+export function findLatestClassWork(classId: string) {
+  return prisma.assignment.findFirst({
+    where: { classId },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      id: true,
+      exam: {
+        select: {
+          title: true,
+          questions: {
+            orderBy: { sortOrder: 'asc' },
+            take: 1,
+            select: { question: { select: { title: true } } },
+          },
+        },
+      },
+    },
+  });
+}
+
 /** Name and join code for the printable slip. Ownership is checked by the caller. */
 export function findClassSummary(classId: string) {
   return prisma.class.findUnique({

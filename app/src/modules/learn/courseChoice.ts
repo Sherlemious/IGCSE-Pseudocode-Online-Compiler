@@ -18,6 +18,8 @@ export type CourseChoice = {
   freeLevels: number;
   /** Extra levels that drill the mistakes students currently make. */
   drills: number;
+  /** First lesson. The choice happens before this, so A Level does not open on OUTPUT. */
+  startHref: string;
 };
 
 export const COURSE_CHOICES: readonly CourseChoice[] = [
@@ -32,6 +34,7 @@ export const COURSE_CHOICES: readonly CourseChoice[] = [
     levels: 13,
     freeLevels: 3,
     drills: 3,
+    startHref: '/learn/1/output',
   },
   {
     id: ALEVEL_COURSE_ID,
@@ -44,6 +47,7 @@ export const COURSE_CHOICES: readonly CourseChoice[] = [
     levels: 8,
     freeLevels: 3,
     drills: 0,
+    startHref: '/learn/9618/1/record',
   },
 ];
 

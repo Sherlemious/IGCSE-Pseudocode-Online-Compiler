@@ -14,6 +14,8 @@ import { PREMIUM_GATING_ENABLED } from '@/modules/billing/featureFlags';
 import { createExam, findOwnedExam } from '@/modules/exams/repo';
 import { promoteToTeacher } from '@/modules/auth/userRepo';
 import { existingCatalogQuestionIds, getQuestionCatalog } from '@/shared/lib/catalogCache';
+import { getQuestionSocialStats } from '@/modules/practice/loadSocialStats';
+import { recommendStarterQuestions } from '@/modules/practice/practiceNext';
 import {
   buildMarkBook,
   marksCsvFilename,
@@ -222,6 +224,53 @@ export async function assignQuestions(
     }
   }
   throw new HttpError(500, 'Could not generate a unique share code. Please try again.');
+}
+
+/**
+ * One easy question on an empty class, so a Classroom slip has work on it.
+ * A class that already has an assignment keeps that work.
+ */
+export async function ensureStarterAssignment(classId: string, userId: string) {
+  const cls = await requireOwnedClass(classId, userId);
+  const existing = await repo.findLatestClassWork(classId);
+  if (existing) {
+    return {
+      created: false as const,
+      assignmentId: existing.id,
+      classId,
+      joinCode: cls.joinCode,
+      title: existing.exam.title,
+      questionTitle: existing.exam.questions[0]?.question.title ?? existing.exam.title,
+    };
+  }
+
+  const [catalog, stats] = await Promise.all([getQuestionCatalog(), getQuestionSocialStats()]);
+  const [pick] = recommendStarterQuestions(
+    catalog,
+    new Map(Object.entries(stats).map(([id, stat]) => [id, { solved: stat.solved, firstTryRate: stat.firstTryRate }])),
+    1,
+  );
+  if (!pick) throw badRequest('No starter question is available right now.');
+
+  try {
+    const assigned = await assignQuestions(classId, userId, [pick.id], null, null, false, null);
+    return { ...assigned, created: true as const, questionTitle: pick.title };
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 409) {
+      const again = await repo.findLatestClassWork(classId);
+      if (again) {
+        return {
+          created: false as const,
+          assignmentId: again.id,
+          classId,
+          joinCode: cls.joinCode,
+          title: again.exam.title,
+          questionTitle: again.exam.questions[0]?.question.title ?? again.exam.title,
+        };
+      }
+    }
+    throw err;
+  }
 }
 
 /**

@@ -41,6 +41,8 @@ declare module 'next-auth/jwt' {
     ownsClass?: boolean;
     roleChosen?: boolean;
     refreshedAt?: number; // epoch ms of the last DB re-read of plan/role/planTier
+    /** Epoch ms. While this is in the future, every session read reloads the plan. */
+    awaitingPaymentUntil?: number;
     hasPaddleCustomer?: boolean;
     hasPaddleSubscription?: boolean;
     emailTrusted?: boolean;

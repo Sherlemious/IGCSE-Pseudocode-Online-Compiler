@@ -2,7 +2,10 @@ import Link from '@/shared/ui/HoverPrefetchLink';
 import CompilerPage from '@/modules/compiler/CompilerPage';
 
 const FEATURE_LINKS = [
+  { label: 'pseudocode editor', href: '/editor' },
   { label: 'Pseudocode editor online', href: '/editor' },
+  { label: 'Cambridge Pseudocode', href: '/cambridge-pseudocode' },
+  { label: 'IGCSE Pseudocode Compiler', href: '/igcse-pseudocode-compiler' },
   { label: '9618 pseudocode guide', href: '/guide/9618' },
   { label: 'Cambridge O Level Pseudocode Tutorial', href: '/tutorial' },
   { label: 'Paper 2 Path', href: '/learn' },
@@ -39,13 +42,14 @@ export default function Home() {
             Pseudocode Compiler Online for IGCSE and A Level
           </h1>
           <span>
-            IGCSE pseudocode compiler online. Free pseudocode editor and runner for Cambridge IGCSE Computer Science,
+            <Link href="/igcse-pseudocode-compiler">IGCSE pseudocode compiler</Link> online. Free{' '}
+            <Link href="/editor">pseudocode editor</Link> and runner for Cambridge IGCSE Computer Science,
             Cambridge O Level Computer Science, and Cambridge International AS &amp; A Level Computer
             Science (9618). Supports 0478, 0984, 2210 and 9618 pseudocode, including a native ANTLR
             interpreter, interactive INPUT, trace tables, records, pointers, classes, object-oriented
             programming, dyslexia-friendly editor settings, analytics, timed practice exams, and
             Cambridge past-paper questions with hidden test cases. Built as a Paper 2
-            practice tool with automatic grading: write Cambridge pseudocode, run it,
+            practice tool with automatic grading: write <Link href="/cambridge-pseudocode">Cambridge pseudocode</Link>, run it,
             dry-run with a trace table, then submit against hidden tests. Start with the
             Cambridge O Level 2210 pseudocode tutorial if you are new to Paper 2, then continue on the
             interactive path.
@@ -55,7 +59,7 @@ export default function Home() {
         <nav aria-label="Site features" className="hidden sm:flex items-center gap-1.5 flex-wrap">
           {FEATURE_LINKS.map(({ label, href }) => (
             <Link
-              key={href}
+              key={label}
               href={href}
               className="text-[10px] px-1.5 py-0.5 rounded border border-primary/30 text-primary/70 hover:border-primary/60 hover:text-primary transition-colors whitespace-nowrap"
             >

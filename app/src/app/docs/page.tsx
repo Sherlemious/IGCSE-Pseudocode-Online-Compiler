@@ -281,8 +281,11 @@ const DocsPage = () => {
             </h1>
             <p className="text-sm text-dark-text mt-1">
               Free IGCSE 0478, O Level 2210 and A Level 9618 syntax guide — DECLARE, CONSTANT, DIV, ROUND, not equal
-              to (<code className="font-mono text-primary">&lt;&gt;</code>) and the rest of Cambridge
-              pseudocode. New to Paper 2? Start with the{' '}
+              to (<code className="font-mono text-primary">&lt;&gt;</code>) and the rest of{' '}
+              <Link href="/cambridge-pseudocode" className="text-primary hover:underline">
+                Cambridge pseudocode
+              </Link>
+              . New to Paper 2? Start with the{' '}
               <Link href="/tutorial" className="text-primary hover:underline">
                 Cambridge O Level pseudocode tutorial
               </Link>
@@ -316,8 +319,9 @@ const DocsPage = () => {
               </Link>
               {' · '}
               <Link href="/editor" className="text-primary hover:underline">
-                Pseudocode editor online
+                pseudocode editor
               </Link>
+              {' online'}
             </p>
           </div>
 

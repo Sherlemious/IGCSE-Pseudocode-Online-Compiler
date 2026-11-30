@@ -11,6 +11,7 @@ import { findLesson, flattenLessons, lessonHref } from './path';
 import { formatMinutes, levelTitle } from './pathTheme';
 import { isComplete, loadProgress, nextIncomplete, type ProgressMap } from './progress';
 import { hydrateLearnProgress } from './progressSync';
+import { writeExamChoice } from './examChoice';
 import { captureLearn, learnCourseProps, learnLessonProps } from './telemetry';
 import type { LearnCourse } from './types';
 
@@ -141,12 +142,13 @@ export default function LearnLadder({
         {ready && nextHref && nextFound && (
           <Link
             href={nextHref}
-            onClick={() =>
+            onClick={() => {
+              if (completed === 0) writeExamChoice(course.id);
               captureLearn(
                 'learn_continue_clicked',
                 learnLessonProps(nextFound.level, nextFound.lesson, { source: 'continue' }),
-              )
-            }
+              );
+            }}
             className="group sticky top-2 z-10 mt-6 sm:mt-8 flex items-center gap-3.5 pl-3.5 pr-4 py-3 min-h-16 rounded-2xl border border-primary/40 bg-background/90 backdrop-blur-md hover:border-primary/70 hover:bg-primary/[0.06] transition-colors overflow-hidden shadow-[0_10px_32px_-14px_rgba(var(--color-primary-rgb),0.5)]"
           >
             <span className="shrink-0 w-10 h-10 rounded-xl bg-primary text-on-primary flex items-center justify-center">

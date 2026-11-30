@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { initializePaddle, CheckoutEventNames, type Paddle } from '@paddle/paddle-js';
 import { usePostHog } from 'posthog-js/react';
 import { getPaddleEnv, getPaddleClientToken } from '@/modules/billing/paddle/env';
+import { CHECKOUT_COMPLETED_EVENT } from '@/modules/billing/checkoutEvents';
 
 const PaddleContext = createContext<Paddle | undefined>(undefined);
 
@@ -127,6 +128,7 @@ export default function PaddleProvider({ children }: { children: React.ReactNode
               ...base,
               transaction_id: d?.transaction_id,
             });
+            window.dispatchEvent(new CustomEvent(CHECKOUT_COMPLETED_EVENT));
             break;
           case CheckoutEventNames.CHECKOUT_CLOSED:
             phRef.current?.capture('checkout_closed', base);

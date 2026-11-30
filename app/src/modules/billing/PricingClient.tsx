@@ -22,6 +22,7 @@ import {
 } from './limits';
 import { TEACHER_COMPARE } from './tierCopy';
 import AskParentButton from './AskParentButton';
+import PassMarkSample from './PassMarkSample';
 import { CHECKOUT_CLOSED_EVENT, type CheckoutClosedDetail } from './PaddleProvider';
 
 export interface PricingTierView {
@@ -537,18 +538,25 @@ export default function PricingClient({
       earlyBird && passQuote?.amount != null && passQuote.currency
         ? formatMajor(passQuote.amount * (1 - earlyBird.percent / 100), passQuote.currency)
         : null;
+    // Shown before Paddle answers, so the card does not lead with the $13 list price.
+    const catalogSale = earlyBird
+      ? formatMajor(Number((pass.listUsd * (1 - earlyBird.percent / 100)).toFixed(2)), 'USD')
+      : null;
+    const chargePrice = earlyPrice ?? catalogSale;
     const canBuy =Boolean(paddle) && Boolean(pass.priceId) && !viewerIsTeacher && !isCurrent;
     const price = (
       <>
-        {loading && pass.priceId && total === undefined ? (
+        {loading && pass.priceId && total === undefined && !chargePrice ? (
           <span className="inline-block h-8 w-24 animate-pulse rounded bg-border/60" />
         ) : (
           <>
             <span className="text-3xl font-bold tracking-tight text-light-text">
-              {total ?? usd(pass.listUsd)}
+              {chargePrice ?? total ?? usd(pass.listUsd)}
             </span>
-            {showDiscount && (
-              <span className="text-sm text-dark-text line-through">{wasLabel}</span>
+            {chargePrice ? (
+              <span className="text-sm text-dark-text line-through">{total ?? usd(pass.listUsd)}</span>
+            ) : (
+              showDiscount && <span className="text-sm text-dark-text line-through">{wasLabel}</span>
             )}
           </>
         )}
@@ -571,6 +579,7 @@ export default function PricingClient({
         className="w-full rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors bg-primary text-white hover:bg-primary-hover"
       >
         {pass.kind === 'may_june' ? 'Buy the May/June pass' : 'Buy the Oct/Nov pass'}
+        {chargePrice ? ` for ${chargePrice}` : ''}
       </button>
     ) : (
       <button
@@ -613,9 +622,13 @@ export default function PricingClient({
         </p>
         {earlyBird && !isCurrent && (
           <p className="mt-3 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs text-success">
-            <span className="font-semibold">{earlyBird.label}: {earlyBird.percent}% off until {earlyBird.endsLabel}</span>
-            {earlyPrice ? ` — ${earlyPrice} at checkout.` : ' — taken off at checkout.'} No code needed.
+            <span className="font-semibold">{earlyBird.label} until {earlyBird.endsLabel}.</span> The price above is what checkout charges. No code needed.
           </p>
+        )}
+        {pass.featured && (
+          <div className="mt-5">
+            <PassMarkSample where="pricing" />
+          </div>
         )}
         <ul className="mt-6 flex-1 space-y-2.5">
           {pass.features.map((feature) => (

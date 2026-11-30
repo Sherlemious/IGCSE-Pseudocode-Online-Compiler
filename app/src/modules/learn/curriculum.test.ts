@@ -3,12 +3,16 @@ import { checkLessonCode, checkLessonFlowchart } from './check';
 import { lessonFlowchartSolution, lessonFlowchartStart } from './flowchartLesson';
 import { COURSE_CHOICES } from './courseChoice';
 import { ALEVEL_9618, IGCSE_PAPER_2 } from './curriculum';
-import { findLesson, flattenLessons, lessonHref, nextLesson, previousLesson } from './path';
+import { findLesson, flattenLessons, lessonHref, levelStartHref, nextLesson, previousLesson } from './path';
 
 describe('learn course choice', () => {
   it('lists O Level first, then A Level, matching each path', () => {
     expect(COURSE_CHOICES.map((choice) => choice.id)).toEqual([IGCSE_PAPER_2.id, ALEVEL_9618.id]);
     expect(COURSE_CHOICES.map((choice) => choice.href)).toEqual(['/learn', '/learn/9618']);
+    expect(COURSE_CHOICES.map((choice) => choice.startHref)).toEqual([
+      levelStartHref(IGCSE_PAPER_2.levels[0]!, IGCSE_PAPER_2.basePath),
+      levelStartHref(ALEVEL_9618.levels[0]!, ALEVEL_9618.basePath),
+    ]);
     for (const course of [IGCSE_PAPER_2, ALEVEL_9618]) {
       const choice = COURSE_CHOICES.find((item) => item.id === course.id);
       expect(choice?.href).toBe(course.basePath);
@@ -18,6 +22,17 @@ describe('learn course choice', () => {
       );
       expect(choice?.drills).toBe(course.levels.filter((level) => level.drill).length);
     }
+  });
+});
+
+describe('first lesson', () => {
+  it('tells a new student what Run and Check do', () => {
+    const lesson = IGCSE_PAPER_2.levels[0]?.lessons[0];
+    expect(lesson?.id).toBe('1.1');
+    expect(lesson?.body).toContain('already written');
+    expect(lesson?.body).toContain('**Run**');
+    expect(lesson?.body).toContain('**Check**');
+    expect(lesson?.body).toContain('Hello, World!');
   });
 });
 
