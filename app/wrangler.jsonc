@@ -17,11 +17,15 @@
     "binding": "ASSETS"
   },
   "ai": { "binding": "AI" },
+  // Invocation logs stored one event per request (Workers Logs, billed per GB
+  // since 1 Dec 2026). Keep console warnings and errors; sample traces.
   "observability": {
     "enabled": true,
-    "logs": { "enabled": true, "invocation_logs": true, "head_sampling_rate": 1 },
-    "traces": { "enabled": true, "head_sampling_rate": 0.1 }
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": true, "head_sampling_rate": 0.01 }
   },
+  // Busts the edge cache on deploy. See cloudflare-worker.ts.
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "triggers": { "crons": ["0 3 * * *"] },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "pseudocode-compiler" }],
   // HYPERDRIVE caches SELECTs for 60 s (keeps Neon asleep); HYPERDRIVE_FRESH has
