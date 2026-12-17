@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { usePostHog } from 'posthog-js/react';
 import { Check, Copy, Share2, Users } from 'lucide-react';
+import { PAYMENTS_PAUSED } from './paymentsPaused';
 
 /**
  * "Ask a parent to pay": makes a link (`/pay/<token>`) the student sends to
@@ -14,6 +15,9 @@ export default function AskParentButton({ surface, until }: { surface: string; u
   const [url, setUrl] = useState<string | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
   const [copied, setCopied] = useState(false);
+
+  // A parent link only leads to the paused message, so don't send them there.
+  if (PAYMENTS_PAUSED) return null;
 
   const create = async () => {
     setState('loading');
