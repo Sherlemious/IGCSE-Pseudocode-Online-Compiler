@@ -1,11 +1,13 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePostHog } from 'posthog-js/react';
 import PaddleProvider, { usePaddle } from './PaddleProvider';
 import PassMarkSample from './PassMarkSample';
 import { PassPriceQuote } from './PassPriceLine';
 import type { featuredPassOffer } from './paddle/passes';
+import PaymentsPausedDialog from './PaymentsPausedDialog';
+import { PAYMENTS_PAUSED } from './paymentsPaused';
 
 type Offer = NonNullable<ReturnType<typeof featuredPassOffer>>;
 
@@ -41,10 +43,21 @@ function ParentPay({ token, studentName, offer, passLabel, priceId, discountCode
     ph.capture('parent_pay_viewed', { pass: passLabel, early_bird: Boolean(discountCode) });
   }, [ph, passLabel, discountCode]);
 
+  const [paused, setPaused] = useState(false);
   const who = studentName ?? 'A student';
   const pay = () => {
-    if (!paddle || !priceId) return;
-    ph?.capture('parent_pay_clicked', { pass: passLabel, price_id: priceId, discount_code: discountCode });
+    if (!priceId || (!paddle && !PAYMENTS_PAUSED)) return;
+    ph?.capture('parent_pay_clicked', {
+      pass: passLabel,
+      price_id: priceId,
+      discount_code: discountCode,
+      payments_paused: PAYMENTS_PAUSED,
+    });
+    if (PAYMENTS_PAUSED) {
+      setPaused(true);
+      return;
+    }
+    if (!paddle) return;
     paddle.Checkout.open({
       items: [{ priceId, quantity: 1 }],
       ...(discountCode ? { discountCode } : {}),
@@ -59,6 +72,11 @@ function ParentPay({ token, studentName, offer, passLabel, priceId, discountCode
 
   return (
     <>
+      <PaymentsPausedDialog
+        plan={paused ? `the ${passLabel} pass${studentName ? ` for ${studentName}` : ''}` : null}
+        surface="parent_pay"
+        onClose={() => setPaused(false)}
+      />
       <p className="mono-label text-primary mb-3">{passLabel} pass</p>
       <h1 className="text-2xl font-bold tracking-tight text-light-text">
         {who} asked you to pay for their exam pass
@@ -90,7 +108,7 @@ function ParentPay({ token, studentName, offer, passLabel, priceId, discountCode
       <button
         type="button"
         onClick={pay}
-        disabled={!paddle || !priceId}
+        disabled={!priceId || (!paddle && !PAYMENTS_PAUSED)}
         className="mt-6 w-full rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-white hover:bg-primary-hover transition-colors disabled:opacity-60"
       >
         Pay {offer.salePrice ? `${offer.salePrice} ` : ''}for {studentName ? `${studentName}'s` : 'the'} pass

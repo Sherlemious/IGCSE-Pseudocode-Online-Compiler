@@ -24,6 +24,8 @@ import { TEACHER_COMPARE } from './tierCopy';
 import AskParentButton from './AskParentButton';
 import PassMarkSample from './PassMarkSample';
 import { CHECKOUT_CLOSED_EVENT, type CheckoutClosedDetail } from './PaddleProvider';
+import PaymentsPausedDialog from './PaymentsPausedDialog';
+import { PAYMENTS_PAUSED } from './paymentsPaused';
 
 export interface PricingTierView {
   slug: string;
@@ -326,6 +328,11 @@ export default function PricingClient({
   }, [showTeachers, showPasses, teacherTiers, studentPasses, studentMonthly]);
 
   useEffect(() => {
+    // Paused: Paddle refuses every call, so show the catalog's USD prices.
+    if (PAYMENTS_PAUSED) {
+      setLoading(false);
+      return;
+    }
     if (!paddle) return;
     if (allPriceIds.length === 0) {
       setLoading(false);
@@ -379,13 +386,22 @@ export default function PricingClient({
     };
   }, [paddle, allPriceIds, countryCode, ph, paddleEnv]);
 
+  const [pausedPlan, setPausedPlan] = useState<string | null>(null);
+  const planLabel = (slug: string, interval: Interval | 'pass') => {
+    const pass = studentPasses.find((p) => p.slug === slug);
+    if (pass) return pass.kind === 'may_june' ? 'the May/June pass' : 'the Oct/Nov pass';
+    if (studentMonthly?.slug === slug) return 'Student monthly';
+    const tier = teacherTiers.find((t) => t.slug === slug);
+    return `${tier?.name ?? slug} (${interval === 'year' ? 'yearly' : 'monthly'})`;
+  };
+
   const openCheckout = (opts: {
     slug: string;
     priceId: string;
     interval: Interval | 'pass';
     auto?: boolean;
   }) => {
-    if (!paddle || !opts.priceId) return;
+    if (!opts.priceId || (!paddle && !PAYMENTS_PAUSED)) return;
     const passKind = studentPasses.find((p) => p.slug === opts.slug)?.kind;
     const earlyBird = passKind ? earlyBirdFor(passKind) : null;
     const code = (opts.slug === autoCheckout ? discountCode : null) ?? earlyBird?.code ?? null;
@@ -400,7 +416,13 @@ export default function PricingClient({
       signed_in: Boolean(appUserId),
       discount_code: code,
       email_link: Boolean(!appUserId && prefillEmail),
+      payments_paused: PAYMENTS_PAUSED,
     });
+    if (PAYMENTS_PAUSED) {
+      setPausedPlan(planLabel(opts.slug, opts.interval));
+      return;
+    }
+    if (!paddle) return;
     if (!appUserId && onSignInToCheckout && !guestCheckout) {
       onSignInToCheckout({ slug: opts.slug, interval: opts.interval });
       return;
@@ -460,7 +482,8 @@ export default function PricingClient({
   const autoOpenedRef = useRef(false);
   useEffect(() => {
     if (autoOpenedRef.current || !autoCheckout) return;
-    if (!paddle || (!appUserId && !guestCheckout) || currentTier) return;
+    if (currentTier) return;
+    if (!PAYMENTS_PAUSED && (!paddle || (!appUserId && !guestCheckout))) return;
     const teacherTier = teacherTiers.find((t) => t.slug === autoCheckout && !t.contactOnly);
     const pass = studentPasses.find((p) => p.slug === autoCheckout);
     let target: { slug: string; priceId: string; interval: Interval | 'pass' } | null = null;
@@ -543,7 +566,7 @@ export default function PricingClient({
       ? formatMajor(Number((pass.listUsd * (1 - earlyBird.percent / 100)).toFixed(2)), 'USD')
       : null;
     const chargePrice = earlyPrice ?? catalogSale;
-    const canBuy =Boolean(paddle) && Boolean(pass.priceId) && !viewerIsTeacher && !isCurrent;
+    const canBuy = (PAYMENTS_PAUSED || Boolean(paddle)) && Boolean(pass.priceId) && !viewerIsTeacher && !isCurrent;
     const price = (
       <>
         {loading && pass.priceId && total === undefined && !chargePrice ? (
@@ -675,7 +698,7 @@ export default function PricingClient({
         </button>
       );
     }
-    if (canManageBilling) {
+    if (canManageBilling && !PAYMENTS_PAUSED) {
       return (
         <a
           href="/api/paddle/portal"
@@ -685,7 +708,7 @@ export default function PricingClient({
         </a>
       );
     }
-    if (priceId && paddle) {
+    if (priceId && (paddle || PAYMENTS_PAUSED)) {
       return (
         <button
           type="button"
@@ -754,7 +777,7 @@ export default function PricingClient({
             <span className="font-semibold text-primary">{currentPlanLabel}</span>
             {passActiveUntil ? <> until {formatUntil(passActiveUntil)}.</> : '.'}
           </span>
-          {canManageBilling && (
+          {canManageBilling && !PAYMENTS_PAUSED && (
             <a
               href="/api/paddle/portal"
               className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:text-primary-hover transition-colors"
@@ -804,7 +827,21 @@ export default function PricingClient({
         </div>
       )}
 
-      {error && (
+      <PaymentsPausedDialog
+        plan={pausedPlan}
+        surface={checkoutSource ?? 'pricing'}
+        defaultEmail={customerEmail ?? prefillEmail}
+        onClose={() => setPausedPlan(null)}
+      />
+
+      {PAYMENTS_PAUSED && (
+        <div className="mx-auto mb-6 max-w-2xl rounded-xl border border-warning/40 bg-warning/5 px-4 py-3 text-center text-sm text-light-text" role="status">
+          Payments are paused for a few days while we move to a new payment provider. Pick a plan below to
+          leave your email, and we&apos;ll tell you when it&apos;s back. Plans you already paid for keep working.
+        </div>
+      )}
+
+      {error && !PAYMENTS_PAUSED && (
         <p className="mb-6 text-center text-sm text-error" role="alert">
           {error}
         </p>
@@ -859,12 +896,12 @@ export default function PricingClient({
               const priceId = studentMonthly.monthPriceId;
               const total = priceId ? quotes[priceId]?.formatted : undefined;
               const isCurrent = currentTier === 'student';
-              const canBuy = Boolean(paddle) && Boolean(priceId) && !viewerIsTeacher && !isCurrent;
+              const canBuy = (PAYMENTS_PAUSED || Boolean(paddle)) && Boolean(priceId) && !viewerIsTeacher && !isCurrent;
               const priceLabel = loading && priceId && total === undefined
                 ? null
                 : `${total ?? usd(studentMonthly.listUsdMonth)}/mo`;
               const monthlyButton = isCurrent ? (
-                canManageBilling ? (
+                canManageBilling && !PAYMENTS_PAUSED ? (
                   <a
                     href="/api/paddle/portal"
                     className="shrink-0 rounded-lg border border-primary/40 px-3 py-2 text-center text-sm font-semibold text-primary transition-colors hover:bg-primary/10"

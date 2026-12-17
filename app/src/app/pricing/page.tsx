@@ -61,6 +61,17 @@ const UPCOMING_BANDS: Array<{
   { slug: 'school', listUsdMonth: 89, listUsdYear: 890 },
 ];
 
+// USD list prices (docs/paddle-catalog.md), shown when Paddle can't quote a
+// local price, e.g. while payments are paused.
+const TEACHER_LIST_USD: Record<string, { listUsdMonth: number; listUsdYear: number }> = {
+  small: { listUsdMonth: 4, listUsdYear: 40 },
+  starter: { listUsdMonth: 7.5, listUsdYear: 75 },
+  pro: { listUsdMonth: 12, listUsdYear: 120 },
+  classroom: { listUsdMonth: 12, listUsdYear: 120 },
+  department: { listUsdMonth: 39, listUsdYear: 390 },
+  school: { listUsdMonth: 89, listUsdYear: 890 },
+};
+
 function passDescription(kind: string): { description: string; features: string[] } {
   if (kind === 'may_june') {
     return {
@@ -120,6 +131,7 @@ function mergeTeacherTiers(
       monthPriceId: t.monthPriceId,
       yearPriceId: t.yearPriceId,
       contactOnly: t.contactOnly,
+      ...TEACHER_LIST_USD[t.slug],
     };
   });
   const have = new Set(views.map((t) => t.slug));
