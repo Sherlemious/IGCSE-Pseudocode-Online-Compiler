@@ -10,6 +10,7 @@ import { useInterpreter } from '@/modules/interpreter/useInterpreter';
 import { captureEvent } from '@/modules/interpreter/analytics';
 import type { OutputEntry } from '@/modules/interpreter';
 import ExamTimer from './ExamTimer';
+import { createAnswerSaves } from './answerSaves';
 import {
   Play,
   Square,
@@ -97,8 +98,6 @@ export default function ExamWorkspace({ examId, questions, timeLimitMin, started
   const [requestError, setRequestError] = useState<string | null>(null);
   const codesRef = useRef(codes);
   const editVersionsRef = useRef<Record<string, number>>({});
-  const pendingSavesRef = useRef(new Map<string, string>());
-  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const submittingRef = useRef(false);
   const gradingRef = useRef(false);
   const [flagged, setFlagged] = useState<Set<string>>(() => {
@@ -138,41 +137,23 @@ export default function ExamWorkspace({ examId, questions, timeLimitMin, started
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [examId]);
 
-  const saveCode = useCallback(
-    (qId: string, c: string) => {
-      const queued = saveQueueRef.current.catch(() => {}).then(async () => {
-        const response = await fetch(`/api/exam/${examId}/save`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ questionId: qId, code: c }),
-        });
-        if (!response.ok) {
-          const data = await response.json();
-          throw new Error(data.error ?? 'Could not save your answer.', { cause: data.code });
-        }
-      });
-      saveQueueRef.current = queued;
-      return queued;
-    },
-    [examId]
-  );
+  const [saves] = useState(() => createAnswerSaves(questions, async (questionId, code) => {
+    const response = await fetch(`/api/exam/${examId}/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ questionId, code }),
+    });
+    if (!response.ok) {
+      const data = await response.json();
+      throw new Error(data.error ?? 'Could not save your answer.', { cause: data.code });
+    }
+  }));
 
-  const flushSaves = useCallback(async () => {
+  const flushSaves = useCallback((questionId?: string) => {
     clearTimeout(saveTimerRef.current);
-    const pending = [...pendingSavesRef.current];
-    pendingSavesRef.current.clear();
-    const results = await Promise.allSettled(pending.map(async ([qId, draft]) => {
-      try {
-        await saveCode(qId, draft);
-      } catch (error) {
-        if (!pendingSavesRef.current.has(qId)) pendingSavesRef.current.set(qId, codesRef.current[qId]);
-        throw error;
-      }
-    }));
-    const failed = results.find((result) => result.status === 'rejected');
-    if (failed?.status === 'rejected') throw failed.reason;
-    await saveQueueRef.current;
-  }, [saveCode]);
+    if (questionId) saves.edit(questionId, codesRef.current[questionId]);
+    return saves.flush();
+  }, [saves]);
 
   // Leaving inside the 2 s autosave window (closing the tab, navigating away)
   // must not drop the last edit: an untimed attempt is resumed later from it.
@@ -180,7 +161,7 @@ export default function ExamWorkspace({ examId, questions, timeLimitMin, started
     const sendPending = () => {
       clearTimeout(saveTimerRef.current);
       if (submittingRef.current) return;
-      for (const [qId, draft] of pendingSavesRef.current) {
+      for (const [qId, draft] of saves.takeForPageHide()) {
         void fetch(`/api/exam/${examId}/save`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -188,14 +169,13 @@ export default function ExamWorkspace({ examId, questions, timeLimitMin, started
           keepalive: true,
         }).catch(() => {});
       }
-      pendingSavesRef.current.clear();
     };
     window.addEventListener('pagehide', sendPending);
     return () => {
       window.removeEventListener('pagehide', sendPending);
       sendPending();
     };
-  }, [examId]);
+  }, [examId, saves]);
 
   const handleCodeChange = useCallback(
     (newCode: string) => {
@@ -205,13 +185,13 @@ export default function ExamWorkspace({ examId, questions, timeLimitMin, started
       editVersionsRef.current[qId] = (editVersionsRef.current[qId] ?? 0) + 1;
       setCodes((prev) => ({ ...prev, [qId]: newCode }));
       setGradeResults((prev) => ({ ...prev, [qId]: { graded: false, passCount: 0, totalTests: 0 } }));
-      pendingSavesRef.current.set(qId, newCode);
+      saves.edit(qId, newCode);
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
         void flushSaves().catch((error) => setRequestError(error instanceof Error ? error.message : 'Could not save your answer.'));
       }, 2000);
     },
-    [question.questionId, flushSaves, timeUp]
+    [question.questionId, saves, flushSaves, timeUp]
   );
 
   const handleRun = useCallback(() => {
@@ -234,10 +214,10 @@ export default function ExamWorkspace({ examId, questions, timeLimitMin, started
 
     try {
       const qId = question.questionId;
-      pendingSavesRef.current.set(qId, codesRef.current[qId]);
-      await flushSaves();
       const checkedCode = codesRef.current[qId];
       const checkedVersion = editVersionsRef.current[qId] ?? 0;
+      await flushSaves(qId);
+      if ((editVersionsRef.current[qId] ?? 0) !== checkedVersion) return;
       const res = await fetch(`/api/exam/${examId}/grade`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -245,6 +225,7 @@ export default function ExamWorkspace({ examId, questions, timeLimitMin, started
       });
 
       const data = await res.json();
+      if (data.code === 'ANSWER_CHANGED') saves.invalidate(qId);
       if (!res.ok) throw new Error(data.error ?? 'Could not check your answer.');
       if ((editVersionsRef.current[qId] ?? 0) === checkedVersion) {
         setGradeResults((prev) => ({
@@ -259,7 +240,7 @@ export default function ExamWorkspace({ examId, questions, timeLimitMin, started
       gradingRef.current = false;
       setGrading(false);
     }
-  }, [timeUp, isRunning, interpreterStop, flushSaves, question.questionId, examId]);
+  }, [timeUp, isRunning, interpreterStop, saves, flushSaves, question.questionId, examId]);
 
   const handleSubmit = useCallback(
     async (timedOut = false) => {
@@ -271,9 +252,8 @@ export default function ExamWorkspace({ examId, questions, timeLimitMin, started
 
       try {
         if (!timedOut) {
-          pendingSavesRef.current.set(question.questionId, codesRef.current[question.questionId]);
           try {
-            await flushSaves();
+            await flushSaves(question.questionId);
           } catch (error) {
             // Expiry prevents further writes but must not prevent submission.
             if (!(error instanceof Error) || error.cause !== 'EXAM_EXPIRED') throw error;
