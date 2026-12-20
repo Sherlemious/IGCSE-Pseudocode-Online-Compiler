@@ -2,7 +2,7 @@ import { COURSE_ID } from './types';
 import {
   loadProgress,
   mergeProgress,
-  progressHasLocalExtras,
+  changedLessons,
   saveProgress,
   type ProgressMap,
 } from './progress';
@@ -46,13 +46,12 @@ export async function persistLearnProgress(
 export async function hydrateLearnProgress(
   courseId: string = COURSE_ID,
 ): Promise<{ progress: ProgressMap; premiumAccess: boolean | null }> {
-  const local = loadProgress(courseId);
   const remote = await fetchLearnProgress(courseId);
+  // Include attempts made while the request was in flight.
+  const local = loadProgress(courseId);
   if (!remote) return { progress: local, premiumAccess: null };
   const merged = mergeProgress(local, remote.lessons);
   saveProgress(merged, courseId);
-  if (progressHasLocalExtras(local, remote.lessons)) {
-    void persistLearnProgress(merged, courseId);
-  }
+  void persistLearnProgress(changedLessons(merged, remote.lessons), courseId);
   return { progress: merged, premiumAccess: remote.premiumAccess };
 }

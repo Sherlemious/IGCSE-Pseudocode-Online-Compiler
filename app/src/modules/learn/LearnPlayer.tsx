@@ -212,13 +212,17 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
     router.push(course.basePath);
   }, [course.basePath, lesson, level, next, router]);
 
+  const syncLesson = useCallback((map: ProgressMap) => {
+    const entry = map[lesson.id];
+    if (status === 'authenticated' && entry) void persistLearnProgress({ [lesson.id]: entry }, course.id);
+  }, [course.id, lesson.id, status]);
+
   const handlePassed = useCallback(
     (attempts: number) => {
       const already = isComplete(loadProgress(course.id), lesson.id);
       const map = markComplete(lesson.id, attempts, course.id);
       setProgress(map);
-      const entry = map[lesson.id];
-      if (entry) void persistLearnProgress({ [lesson.id]: entry }, course.id);
+      syncLesson(map);
       if (already) return;
       const courseProps = learnCourseProps(map, course);
       const completedCount = courseProps.completed_count;
@@ -248,7 +252,7 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
         captureLearn('learn_path_completed', courseProps);
       }
     },
-    [course, lesson, level, premiumAccess],
+    [course, lesson, level, premiumAccess, syncLesson],
   );
 
   function openAuth(gate: LearnAuthGate) {
@@ -662,6 +666,7 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
             <QuizBlock
               items={lesson.quiz}
               alreadyDone={done}
+              syncLesson={syncLesson}
               onPassed={handlePassed}
               level={level}
               lesson={lesson}
@@ -750,6 +755,7 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
         >
           {isFlowchart ? (
             <LearnFlowchartPane
+              syncLesson={syncLesson}
               level={level}
               lesson={lesson}
               onPassed={(attempts) => {
@@ -759,6 +765,7 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
             />
           ) : hasEditor ? (
             <LearnEditorPane
+              syncLesson={syncLesson}
               level={level}
               lesson={lesson}
               onPassed={(attempts) => {
@@ -778,6 +785,7 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
 }
 
 function QuizBlock({
+  syncLesson,
   items,
   alreadyDone,
   onPassed,
@@ -786,6 +794,7 @@ function QuizBlock({
   courseId,
 }: {
   items: QuizItem[];
+  syncLesson: (map: ProgressMap) => void;
   alreadyDone: boolean;
   onPassed: (attempts: number) => void;
   level: LearnLevel;
@@ -820,8 +829,7 @@ function QuizBlock({
       onPassed(nextAttempts);
     } else {
       const map = markAttempt(lesson.id, { lastOk: false, lastReason: 'quiz' }, courseId);
-      const entry = map[lesson.id];
-      if (entry) void persistLearnProgress({ [lesson.id]: entry }, courseId);
+      syncLesson(map);
     }
   };
 

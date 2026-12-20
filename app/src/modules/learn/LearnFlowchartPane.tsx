@@ -11,18 +11,18 @@ import FlowchartTerminal from '@/modules/flowchart/FlowchartTerminal';
 import { useFlowchartRun } from '@/modules/flowchart/useFlowchartRun';
 import { checkLessonFlowchart, type LessonCheckResult } from './check';
 import { lessonFlowchartStart } from './flowchartLesson';
-import { markAttempt } from './progress';
-import { persistLearnProgress } from './progressSync';
+import { markAttempt, type ProgressMap } from './progress';
 import { captureLearn, learnLessonProps } from './telemetry';
 import type { LearnLesson, LearnLevel } from './types';
 
 type Props = {
+  syncLesson: (map: ProgressMap) => void;
   level: LearnLevel;
   lesson: LearnLesson;
   onPassed: (attempts: number) => void;
 };
 
-export default function LearnFlowchartPane({ level, lesson, onPassed }: Props) {
+export default function LearnFlowchartPane({ level, lesson, onPassed, syncLesson }: Props) {
   const start = useMemo(() => lessonFlowchartStart(lesson), [lesson]);
   const fillIn = !!lesson.flowchartBlanks?.length;
   const [doc, setDoc] = useState<FlowchartDoc>(start);
@@ -81,14 +81,11 @@ export default function LearnFlowchartPane({ level, lesson, onPassed }: Props) {
         }),
       );
       if (result.ok) onPassed(nextAttempts);
-      else {
-        const entry = map[lesson.id];
-        if (entry) void persistLearnProgress({ [lesson.id]: entry });
-      }
+      else syncLesson(map);
     } finally {
       setChecking(false);
     }
-  }, [attempts, lesson, level, doc, program.code, onPassed]);
+  }, [attempts, lesson, level, doc, program.code, onPassed, syncLesson]);
 
   const shownIssues =
     check && !check.ok && check.nodeId

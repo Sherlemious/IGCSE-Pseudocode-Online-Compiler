@@ -5,18 +5,18 @@ import { CheckCircle, Play, Square, Terminal, XCircle } from 'lucide-react';
 import { CodeMirrorEditor, EditorUndoButtons, TraceTable, useEditorHistory } from '@/modules/compiler/editor';
 import { useInterpreter, type ErrorInfo } from '@/modules/interpreter/useInterpreter';
 import { checkLessonCode, type LessonCheckResult } from './check';
-import { markAttempt } from './progress';
-import { persistLearnProgress } from './progressSync';
+import { markAttempt, type ProgressMap } from './progress';
 import { captureLearn, learnLessonProps } from './telemetry';
 import type { LearnLesson, LearnLevel } from './types';
 
 type Props = {
+  syncLesson: (map: ProgressMap) => void;
   level: LearnLevel;
   lesson: LearnLesson;
   onPassed: (attempts: number) => void;
 };
 
-export default function LearnEditorPane({ level, lesson, onPassed }: Props) {
+export default function LearnEditorPane({ level, lesson, onPassed, syncLesson }: Props) {
   const [code, setCode] = useState(lesson.starterCode ?? '');
   const [inputValue, setInputValue] = useState('');
   const [check, setCheck] = useState<LessonCheckResult | null>(null);
@@ -86,14 +86,11 @@ export default function LearnEditorPane({ level, lesson, onPassed }: Props) {
         }),
       );
       if (result.ok) onPassed(nextAttempts);
-      else {
-        const entry = map[lesson.id];
-        if (entry) void persistLearnProgress({ [lesson.id]: entry });
-      }
+      else syncLesson(map);
     } finally {
       setChecking(false);
     }
-  }, [attempts, code, lesson, level, onPassed]);
+  }, [attempts, code, lesson, level, onPassed, syncLesson]);
 
   const handleInputSubmit = (e: React.FormEvent) => {
     e.preventDefault();

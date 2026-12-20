@@ -9,6 +9,7 @@ const { findMany, upsert, transaction, auth, resolveLearnPremiumAccess } = vi.ho
 }));
 
 vi.mock('@/shared/db', () => ({
+  freshPrisma: { learnProgress: { findMany } },
   prisma: {
     learnProgress: { findMany, upsert },
     $transaction: transaction,
@@ -123,11 +124,11 @@ describe('learn progress API', () => {
       }),
     );
     expect(res.status).toBe(200);
-    const arg = upsert.mock.calls[0]?.[0] as {
-      update: { status: string; attempts: number; completedAt: Date | null };
-    };
-    expect(arg.update.status).toBe('COMPLETED');
-    expect(arg.update.attempts).toBe(3);
-    expect(arg.update.completedAt).toBeInstanceOf(Date);
+    const body = await res.json();
+    expect(body.lessons['1.1']).toMatchObject({
+      status: 'COMPLETED', attempts: 3, completedAt: '2026-09-16T00:00:00.000Z',
+    });
+    expect(upsert).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
   });
 });

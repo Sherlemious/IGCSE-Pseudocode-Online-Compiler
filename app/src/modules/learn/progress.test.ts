@@ -6,7 +6,7 @@ import {
   mergeProgress,
   nextIncomplete,
   parseLearnProgressBody,
-  progressHasLocalExtras,
+  changedLessons,
   type ProgressMap,
 } from './progress';
 import { COURSE_ID, type LearnCourse, type LearnLesson, type LearnLevel } from './types';
@@ -202,21 +202,19 @@ describe('mergeProgress', () => {
   });
 });
 
-describe('progressHasLocalExtras', () => {
-  it('is true when local completed a lesson remote has not', () => {
-    expect(
-      progressHasLocalExtras(
-        { '1.1': { completedAt: '2026-09-16T00:00:00.000Z', attempts: 1 } },
-        {},
-      ),
-    ).toBe(true);
+describe('changedLessons', () => {
+  it('keeps new completions and changed code, skipping unchanged rows and timestamps', () => {
+    const entry = { completedAt: '', attempts: 1 };
+    const stored = { a: entry, b: entry, c: entry };
+    const a = { ...entry, lastCode: 'OUTPUT 1' };
+    const d = { ...entry, completedAt: '2026-09-16T00:00:00.000Z' };
+    expect(changedLessons({ ...stored, a, b: { ...entry, updatedAt: d.completedAt }, d }, stored)).toEqual({ a, d });
   });
 
   it('is false when remote is equal or ahead', () => {
     const remote: ProgressMap = { '1.1': { completedAt: '2026-09-16T00:00:00.000Z', attempts: 3 } };
-    expect(progressHasLocalExtras({ '1.1': { completedAt: '2026-09-16T00:00:00.000Z', attempts: 1 } }, remote)).toBe(
-      false,
-    );
+    const local = { '1.1': { ...remote['1.1'], attempts: 1 } };
+    expect(changedLessons(mergeProgress(local, remote), remote)).toEqual({});
   });
 });
 

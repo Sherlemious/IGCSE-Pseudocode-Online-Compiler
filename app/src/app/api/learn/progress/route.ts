@@ -8,6 +8,7 @@ import { courseById } from '@/modules/learn/curriculum';
 import { paidPlayableLessonIds, playableLessonIdSet } from '@/modules/learn/path';
 import { COURSE_ID } from '@/modules/learn/types';
 import {
+  changedLessons,
   mergeProgress,
   parseLearnProgressBody,
   progressMapToApiLessons,
@@ -52,9 +53,12 @@ export const PUT = route(async (req) => {
   }
 
   const existing = await listLessonProgress(user.id, course.id, Object.keys(parsed.lessons));
-  const merged = mergeProgress(recordsToProgressMap(existing), parsed.lessons);
+  const stored = recordsToProgressMap(existing);
+  const merged = mergeProgress(stored, parsed.lessons);
+  const changes = Object.entries(changedLessons(merged, stored));
+  if (!changes.length) return { ok: true, lessons: progressMapToApiLessons(merged) };
 
-  await saveLessonProgress(user.id, course.id, Object.entries(merged).map(([lessonId, lesson]) => {
+  await saveLessonProgress(user.id, course.id, changes.map(([lessonId, lesson]) => {
     const completed = Boolean(lesson.completedAt);
     return {
       lessonId,

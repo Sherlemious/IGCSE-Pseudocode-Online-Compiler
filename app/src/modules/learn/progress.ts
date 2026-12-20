@@ -234,17 +234,21 @@ export function mergeProgress(a: ProgressMap, b: ProgressMap): ProgressMap {
   return out;
 }
 
-/** True when local is ahead of remote and should be pushed after hydrate. */
-export function progressHasLocalExtras(local: ProgressMap, remote: ProgressMap): boolean {
-  for (const id of Object.keys(local)) {
-    const left = local[id];
-    const right = remote[id];
-    if (!left) continue;
-    if (!right) return true;
-    if (Boolean(left.completedAt) && !right.completedAt) return true;
-    if ((left.attempts ?? 0) > (right.attempts ?? 0)) return true;
+/** Compare the merged state to stored values. updatedAt alone isn't a change. */
+export function changedLessons(merged: ProgressMap, stored: ProgressMap): ProgressMap {
+  const changes: ProgressMap = {};
+  for (const [id, lesson] of Object.entries(merged)) {
+    const prev = stored[id];
+    if (
+      !prev ||
+      lesson.completedAt !== prev.completedAt ||
+      lesson.attempts !== prev.attempts ||
+      (lesson.lastOk ?? Boolean(lesson.completedAt)) !== (prev.lastOk ?? Boolean(prev.completedAt)) ||
+      lesson.lastReason !== prev.lastReason ||
+      lesson.lastCode !== prev.lastCode
+    ) changes[id] = lesson;
   }
-  return false;
+  return changes;
 }
 
 export type LearnProgressRecord = {

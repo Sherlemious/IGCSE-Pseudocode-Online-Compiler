@@ -1,4 +1,4 @@
-import { prisma } from '@/shared/db';
+import { freshPrisma, prisma } from '@/shared/db';
 import type { LearnProgressRecord } from './progress';
 
 /** Server-side Paper 2 Path progress (one row per user, course and lesson). */
@@ -19,7 +19,9 @@ export async function listLessonProgress(
   courseId: string,
   lessonIds?: string[],
 ): Promise<LearnProgressRecord[]> {
-  const rows = await prisma.learnProgress.findMany({
+  // Targeted reads precede a write. A cached result could undo a recent completion.
+  const db = lessonIds ? freshPrisma : prisma;
+  const rows = await db.learnProgress.findMany({
     where: { userId, courseId, ...(lessonIds ? { lessonId: { in: lessonIds } } : {}) },
     select: ROW_SELECT,
   });
