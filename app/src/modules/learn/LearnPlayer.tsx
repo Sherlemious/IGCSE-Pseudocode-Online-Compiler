@@ -26,7 +26,7 @@ import {
   repairMisplacedAttempts,
   type ProgressMap,
 } from './progress';
-import { hydrateLearnProgress, persistLearnProgress } from './progressSync';
+import { hydrateLearnProgress, learnProgressScope, persistLearnProgress } from './progressSync';
 import { featuredPassOffer, studentCheckoutHref, studentCheckoutLabel, studentUnlockPitch } from '@/modules/billing/paddle/passes';
 import PassPriceLine from '@/modules/billing/PassPriceLine';
 import AskParentButton from '@/modules/billing/AskParentButton';
@@ -44,6 +44,7 @@ type Props = {
 export default function LearnPlayer({ course, level, lesson, premiumAccess: initialPremium }: Props) {
   const router = useRouter();
   const { data: session, status, update: updateSession } = useSession();
+  const scope = learnProgressScope(session?.user);
   // Read inside the start effect without re-running it when the session object changes.
   const sessionRef = useRef(session);
   useEffect(() => {
@@ -73,7 +74,7 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
 
   useEffect(() => {
     setPremiumAccess(initialPremium);
-  }, [initialPremium]);
+  }, [initialPremium, scope]);
 
   useEffect(() => {
     if (status === 'loading') return;
@@ -110,16 +111,13 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
     void (async () => {
       const local = loadProgress(course.id);
       if (!cancelled) setProgress(local);
-      const hydrated = status === 'authenticated' ? await hydrateLearnProgress(course) : null;
+      const { progress: map, premiumAccess: remoteAccess } = await hydrateLearnProgress(course, scope);
       if (cancelled) return;
-      const map = hydrated?.progress ?? local;
       setProgress(map);
-      if (typeof hydrated?.premiumAccess === 'boolean') setPremiumAccess(hydrated.premiumAccess);
+      const entitled = remoteAccess ?? initialPremium;
+      setPremiumAccess(entitled);
       if (startedFor.current === lesson.id) return;
-      const open = isLessonUnlocked(course, lesson, map, {
-        premium: hydrated?.premiumAccess ?? initialPremium,
-      });
-      const entitled = hydrated?.premiumAccess ?? initialPremium;
+      const open = isLessonUnlocked(course, lesson, map, { premium: entitled });
       const paywalled = lesson.playable && !level.free && !entitled;
       // Account first, including a paid lesson. The paywall event is what the
       // email workflow sends on, so it must not fire until they are signed in.
@@ -190,7 +188,7 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
     return () => {
       cancelled = true;
     };
-  }, [course, level, lesson, status, initialPremium, gateReason]);
+  }, [course, level, lesson, status, scope, initialPremium, gateReason]);
 
   const unlocked = isLessonUnlocked(course, lesson, progress, access);
   const done = isComplete(progress, lesson.id);
@@ -216,8 +214,8 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
 
   const syncLesson = useCallback((map: ProgressMap) => {
     const entry = map[lesson.id];
-    if (status === 'authenticated' && entry) void persistLearnProgress({ [lesson.id]: entry }, course.id);
-  }, [course.id, lesson.id, status]);
+    if (scope && entry) void persistLearnProgress({ [lesson.id]: entry }, course.id, scope);
+  }, [course.id, lesson.id, scope]);
 
   const handlePassed = useCallback(
     (attempts: number) => {

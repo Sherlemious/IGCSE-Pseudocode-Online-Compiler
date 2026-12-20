@@ -10,7 +10,7 @@ import LearnPathMap from './LearnPathMap';
 import { findLesson, flattenLessons, lessonHref } from './path';
 import { formatMinutes, levelTitle } from './pathTheme';
 import { isComplete, loadProgress, nextIncomplete, repairMisplacedAttempts, type ProgressMap } from './progress';
-import { hydrateLearnProgress } from './progressSync';
+import { hydrateLearnProgress, learnProgressScope } from './progressSync';
 import { writeExamChoice } from './examChoice';
 import { captureLearn, learnCourseProps, learnLessonProps } from './telemetry';
 import type { LearnCourse } from './types';
@@ -43,7 +43,8 @@ export default function LearnLadder({
     ? lessonHref(firstPaid.level, firstPaid.lesson, course.basePath)
     : null;
   const searchParams = useSearchParams();
-  const { status } = useSession();
+  const { data: session, status } = useSession();
+  const scope = learnProgressScope(session?.user);
   const [progress, setProgress] = useState<ProgressMap>({});
   const [premiumAccess, setPremiumAccess] = useState(initialPremium);
   const [ready, setReady] = useState(false);
@@ -54,11 +55,10 @@ export default function LearnLadder({
     repairMisplacedAttempts();
     let cancelled = false;
     void (async () => {
-      const hydrated = status === 'authenticated' ? await hydrateLearnProgress(course) : null;
+      const { progress: map, premiumAccess } = await hydrateLearnProgress(course, scope);
       if (cancelled) return;
-      const map = hydrated?.progress ?? loadProgress(course.id);
       setProgress(map);
-      if (typeof hydrated?.premiumAccess === 'boolean') setPremiumAccess(hydrated.premiumAccess);
+      setPremiumAccess(premiumAccess ?? initialPremium);
       setReady(true);
       if (opened.current) return;
       opened.current = true;
@@ -73,7 +73,7 @@ export default function LearnLadder({
     return () => {
       cancelled = true;
     };
-  }, [course, searchParams, status]);
+  }, [course, searchParams, status, scope, initialPremium]);
 
   useEffect(() => {
     const onChange = () => setProgress(loadProgress(course.id));
