@@ -39,6 +39,8 @@ export interface TraceWrite {
 }
 
 export interface InterpreterCallbacks {
+  /** Optional work budget for non-interactive runs. May abort the run. */
+  onExecutionStep?(): void;
   onOutput(text: string): void;
   onInputRequest(variableName: string, prompt?: string): void;
   onInputComplete(): void;

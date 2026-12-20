@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { gradeSubmission, gradeTestCases, MAX_OUTPUT_LINES } from './autograder';
 
 const readFile = (name: string) => `DECLARE line : STRING
@@ -30,6 +30,17 @@ ENDWHILE
 `;
 
 describe('stopped runs', () => {
+  it('lets the timer fire on CPU-only work with a frozen Worker clock', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      const code = 'FOR I <- 1 TO 12000\n X <- I\nNEXT I\n';
+      const result = await gradeSubmission(code, [], '', null, 1);
+      expect(result.error?.message).toContain('timed out');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('fails a run that times out even if its output so far matches', async () => {
     const result = await gradeSubmission(`OUTPUT "Done"\n${endlessLoop}`, [], 'Done', null, 200);
     expect(result.passed).toBe(false);
@@ -63,6 +74,14 @@ ENDWHILE
 });
 
 describe('gradeTestCases', () => {
+  it('shares a deterministic work budget across tests even before a timer can fire', async () => {
+    const test = { inputs: [], expectedOutput: '1' };
+    const results = await gradeTestCases('OUTPUT 1', [test, test, test], { totalSteps: 1 });
+    expect(results[0].passed).toBe(true);
+    expect(results[1].error).toMatchObject({ kind: 'timeout', message: 'Execution step limit reached' });
+    expect(results[2].error?.message).toMatch(/earlier test timed out/);
+  });
+
   it('grades each test in order', async () => {
     const code = `DECLARE N : INTEGER
 INPUT N

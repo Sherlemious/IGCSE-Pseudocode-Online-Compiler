@@ -27,6 +27,11 @@ export interface GradeResult {
 export const MAX_OUTPUT_LINES = 5_000;
 export const MAX_OUTPUT_CHARS = 200_000;
 
+// Count statements and loop iterations, including empty loop bodies. These
+// ceilings backstop wall timers on runtimes whose clock advances only on I/O.
+const MAX_TEST_STEPS = 250_000;
+const MAX_SUBMISSION_STEPS = 1_000_000;
+
 const TIMEOUT_HINT =
   'Your program ran for too long. Check for a loop that never ends — a WHILE whose condition never becomes FALSE, or a REPEAT whose UNTIL is never TRUE.';
 const OUTPUT_LIMIT_HINT =
@@ -47,6 +52,7 @@ export async function gradeSubmission(
   expectedOutput: string,
   initialFiles?: string | null,
   timeoutMs = 10_000,
+  budget = { remaining: MAX_SUBMISSION_STEPS },
 ): Promise<GradeResult> {
   const start = Date.now();
 
@@ -81,7 +87,7 @@ export async function gradeSubmission(
   // 2. Set up abort controller for timeout. The interpreter treats an abort as a
   // normal stop, so why the run stopped is tracked here.
   const controller = new AbortController();
-  let stopReason: 'timeout' | 'input_overflow' | 'output_limit' | null = null;
+  let stopReason: 'timeout' | 'step_limit' | 'input_overflow' | 'output_limit' | null = null;
   const stop = (reason: NonNullable<typeof stopReason>) => {
     stopReason ??= reason;
     controller.abort();
@@ -106,8 +112,12 @@ export async function gradeSubmission(
     }
   }
 
+  let steps = 0;
   const interpreter = new Interpreter(
     {
+      onExecutionStep() {
+        if (++steps > MAX_TEST_STEPS || --budget.remaining < 0) stop('step_limit');
+      },
       onOutput(text: string) {
         if (stopReason) return;
         outputLines.push(text);
@@ -148,13 +158,13 @@ export async function gradeSubmission(
   const actualOutput = outputLines.join('\n');
 
   // 4. A stopped run fails, whatever it printed before being stopped.
-  if (stopReason === 'timeout') {
+  if (stopReason === 'timeout' || stopReason === 'step_limit') {
     return {
       passed: false,
       actualOutput,
       error: {
         kind: 'timeout',
-        message: `Execution timed out after ${timeoutMs}ms`,
+        message: stopReason === 'step_limit' ? 'Execution step limit reached' : `Execution timed out after ${timeoutMs}ms`,
         hint: TIMEOUT_HINT,
         category: 'timeout',
       },
@@ -239,10 +249,11 @@ export interface GradeTestCase {
 export async function gradeTestCases(
   code: string,
   testCases: GradeTestCase[],
-  { testTimeoutMs = GRADE_TEST_TIMEOUT_MS, totalBudgetMs = GRADE_TOTAL_BUDGET_MS } = {},
+  { testTimeoutMs = GRADE_TEST_TIMEOUT_MS, totalBudgetMs = GRADE_TOTAL_BUDGET_MS, totalSteps = MAX_SUBMISSION_STEPS } = {},
 ): Promise<GradeResult[]> {
   const results: GradeResult[] = [];
   const deadline = Date.now() + totalBudgetMs;
+  const budget = { remaining: totalSteps };
   let skipReason: string | null = null;
   for (const test of testCases) {
     const remaining = deadline - Date.now();
@@ -264,6 +275,7 @@ export async function gradeTestCases(
         test.expectedOutput,
         test.initialFiles,
         Math.min(testTimeoutMs, remaining),
+        budget,
       );
     } catch (e) {
       result = {

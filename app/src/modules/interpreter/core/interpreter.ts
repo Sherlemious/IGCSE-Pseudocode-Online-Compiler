@@ -218,6 +218,17 @@ export class Interpreter {
 
   private async yieldControl(): Promise<void> {
     this.iterationCount++;
+    // Worker clocks may stay frozen until I/O. A task boundary lets the
+    // timeout fire even for an empty loop or a chain of recursive calls.
+    if (this.callbacks.onExecutionStep) {
+      this.callbacks.onExecutionStep();
+      this.checkCancelled();
+      if (this.iterationCount % 1024 === 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        this.checkCancelled();
+      }
+      return;
+    }
     // Check time every 100 iterations to minimize performance.now() overhead
     if (this.iterationCount % 100 === 0) {
       const now = performance.now();
@@ -362,6 +373,7 @@ export class Interpreter {
 
   private async visitStatement(ctx: StatementContext): Promise<void> {
     this.checkCancelled();
+    if (this.callbacks.onExecutionStep) await this.yieldControl();
     const line = ctx.start?.line;
     if (line !== undefined) {
       await this.beforeStatement(line);
