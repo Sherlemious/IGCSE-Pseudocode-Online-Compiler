@@ -35,8 +35,11 @@ function planChanged(before: PlanSnap, after: PlanSnap): boolean {
 export default function PlanRefresh() {
   const { data: session, status, update } = useSession();
   const sessionRef = useRef(session);
-  sessionRef.current = session;
   const startedRef = useRef(false);
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
 
   useEffect(() => {
     if (status !== 'authenticated') return;
