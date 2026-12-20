@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import { Plus, Pencil, Trash2, Check, Palette } from 'lucide-react';
 import {
   useTheme,
@@ -16,8 +17,9 @@ const PREVIEW_KEYS: (keyof CustomColors)[] = [
 export default function ThemeManager() {
   const {
     themeId, setTheme,
-    customThemes, themesLoading, isSignedIn,
+    customThemes, themesLoading, isSignedIn, requestThemes,
   } = useTheme();
+  useEffect(() => { requestThemes(); }, [requestThemes]);
 
   const {
     editor, openCreate, openEdit, closeEditor, handleSubmit,
@@ -34,6 +36,7 @@ export default function ThemeManager() {
         {isSignedIn && (
           <button
             onClick={openCreate}
+            disabled={themesLoading}
             className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/15 text-primary text-xs font-medium hover:bg-primary/25 transition-colors"
           >
             <Plus size={12} />

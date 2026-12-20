@@ -4,6 +4,7 @@ import { createContext, useContext, useState, useEffect, useCallback, type React
 import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
 import posthog from 'posthog-js';
+import { cacheThemes, clearThemeCache, readThemeCache } from './themeCache';
 import {
   themes,
   type PresetThemeId,
@@ -49,6 +50,7 @@ interface ThemeContextValue {
   customThemes: SavedTheme[];
   /** True while the initial DB fetch of custom themes is in flight. */
   themesLoading: boolean;
+  requestThemes: () => void;
   /** Whether a user is signed in (custom themes are a signed-in-only feature). */
   isSignedIn: boolean;
   createTheme: (name: string, colors: CustomColors) => Promise<SavedTheme | null>;
@@ -218,7 +220,8 @@ async function apiDeleteTheme(id: string): Promise<boolean> {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const { status } = useSession();
+  const { data: session, status } = useSession();
+  const userId = session?.user?.id;
   const isSignedIn = status === 'authenticated';
 
   const [themeId, setThemeId] = useState<ActiveThemeId>(DEFAULT_THEME);
@@ -231,11 +234,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [autoIndent, setAutoIndentState] = useState<boolean>(true);
   const [customThemes, setCustomThemes] = useState<SavedTheme[]>([]);
   const [themesLoading, setThemesLoading] = useState<boolean>(true);
+  const [themesRequested, setThemesRequested] = useState(false);
+  const requestThemes = useCallback(() => setThemesRequested(true), []);
 
   // Load locally-persisted preferences on mount. Autocomplete stays off until
   // the user turns it on in Settings (persisted in localStorage).
   useEffect(() => {
-    setThemeId(loadTheme());
+    const initial = loadTheme();
+    setThemeId(initial);
+    if (!isPreset(initial) || localStorage.getItem(STORAGE_KEY_LEGACY_CUSTOM)) requestThemes();
     setFontSizeState(loadFontSize());
     setWordWrapState(loadWordWrap());
     setFontFamilyId(loadFontFamily());
@@ -243,13 +250,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setFontLigaturesState(loadFontLigatures());
     setAutocompleteState(loadAutocomplete());
     setAutoIndentState(loadAutoIndent());
-  }, []);
+  }, [requestThemes]);
 
-  // Fetch the user's saved themes when auth state resolves; migrate any legacy theme.
+  // Preset users only need the list when they open Settings or the theme manager.
   useEffect(() => {
     if (status === 'loading') return;
 
-    if (status !== 'authenticated') {
+    if (status !== 'authenticated' || !userId) {
+      clearThemeCache();
       setCustomThemes([]);
       setThemesLoading(false);
       // A custom theme can't be active while signed out — fall back to the default preset.
@@ -257,13 +265,24 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    if (!themesRequested) {
+      setThemesLoading(false);
+      return;
+    }
+
     let cancelled = false;
+    setCustomThemes([]);
     setThemesLoading(true);
     (async () => {
       try {
-        const res = await fetch('/api/themes');
-        if (!res.ok) throw new Error('fetch failed');
-        let { themes: list } = (await res.json()) as { themes: SavedTheme[] };
+        const cached = readThemeCache(userId);
+        let list = cached;
+        if (!list) {
+          const res = await fetch('/api/themes');
+          if (!res.ok) throw new Error('fetch failed');
+          list = ((await res.json()) as { themes: SavedTheme[] }).themes;
+        }
+        if (cancelled) return;
 
         // One-time migration of the pre-multi-theme single custom theme.
         if (list.length === 0) {
@@ -278,6 +297,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         }
 
         if (cancelled) return;
+        if (list !== cached) cacheThemes(userId, list);
         setCustomThemes(list);
         setThemeId((prev) => {
           if (isPreset(prev)) return prev;
@@ -285,7 +305,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           return list.some((t) => t.id === prev) ? prev : DEFAULT_THEME;
         });
       } catch {
-        if (!cancelled) setCustomThemes([]);
+        if (!cancelled) setThemesRequested(false);
       } finally {
         if (!cancelled) setThemesLoading(false);
       }
@@ -294,7 +314,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [status]);
+  }, [status, userId, themesRequested]);
 
   // Apply the active theme's colours whenever the selection or the theme list changes.
   useEffect(() => {
@@ -389,6 +409,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       toast.error('Could not save theme');
       return null;
     }
+    clearThemeCache();
     setCustomThemes((prev) => [...prev, created]);
     try { posthog.capture('theme_custom_created'); } catch { /* non-critical */ }
     return created;
@@ -401,6 +422,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         toast.error('Could not update theme');
         return false;
       }
+      clearThemeCache();
       setCustomThemes((prev) => prev.map((t) => (t.id === id ? updated : t)));
       return true;
     },
@@ -413,6 +435,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       toast.error('Could not delete theme');
       return false;
     }
+    clearThemeCache();
     setCustomThemes((prev) => prev.filter((t) => t.id !== id));
     setThemeId((prev) => (prev === id ? DEFAULT_THEME : prev));
     return true;
@@ -429,7 +452,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         fontLigatures, setFontLigatures,
         autocomplete, setAutocomplete,
         autoIndent, setAutoIndent,
-        customThemes, themesLoading, isSignedIn,
+        customThemes, themesLoading, isSignedIn, requestThemes,
         createTheme, updateTheme, deleteTheme,
       }}
     >

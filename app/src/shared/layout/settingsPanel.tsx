@@ -30,7 +30,7 @@ export default function SettingsPanel() {
     fontLigatures, setFontLigatures,
     autocomplete, setAutocomplete,
     autoIndent, setAutoIndent,
-    customThemes, isSignedIn,
+    customThemes, isSignedIn, requestThemes, themesLoading,
   } = useTheme();
 
   const {
@@ -40,7 +40,7 @@ export default function SettingsPanel() {
 
   return (
     <>
-    <Popover.Root>
+    <Popover.Root onOpenChange={(open) => { if (open) requestThemes(); }}>
       <Popover.Trigger asChild>
         <button className="p-1 rounded hover:bg-white/10 transition duration-200" aria-label="Settings">
           <Settings className="h-4 w-4" />
@@ -162,6 +162,7 @@ export default function SettingsPanel() {
 
                 <button
                   onClick={openCreate}
+                  disabled={themesLoading}
                   className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-border text-xs text-dark-text hover:text-primary hover:border-primary/50 transition-colors"
                 >
                   <Plus size={13} />
