@@ -27,29 +27,26 @@ export async function recordGradedAttempt(
   result: { passCount: number; totalCount: number; code: string; flowchart: Prisma.InputJsonValue | null },
 ) {
   const allPassed = result.passCount === result.totalCount;
-  const flowchart = result.flowchart ? { lastFlowchart: result.flowchart } : {};
-  await prisma.progress.upsert({
-    where: { userId_questionId: { userId, questionId } },
-    create: {
-      userId,
-      questionId,
-      status: allPassed ? 'SOLVED' : 'ATTEMPTED',
-      bestScore: result.passCount,
-      totalTests: result.totalCount,
-      attempts: 1,
-      lastCode: result.code,
-      ...flowchart,
-    },
-    update: {
-      status: allPassed ? 'SOLVED' : undefined, // only upgrade, never downgrade
-      totalTests: result.totalCount,
-      attempts: { increment: 1 },
-      lastCode: result.code,
-      ...flowchart,
-    },
-  });
-  await prisma.progress.updateMany({
-    where: { userId, questionId, bestScore: { lt: result.passCount } },
-    data: { bestScore: result.passCount },
-  });
+  const flowchart = result.flowchart == null ? null : JSON.stringify(result.flowchart);
+  // Prisma supplies cuid() and @updatedAt on ORM writes only. The row ID is
+  // opaque, and the unique user/question pair arbitrates simultaneous grades.
+  await prisma.$executeRaw`
+    INSERT INTO "Progress" AS p (
+      "id", "userId", "questionId", "status", "bestScore", "totalTests",
+      "attempts", "lastCode", "lastFlowchart", "updatedAt"
+    ) VALUES (
+      gen_random_uuid()::text, ${userId}, ${questionId},
+      ${allPassed ? 'SOLVED' : 'ATTEMPTED'}::"ProgressStatus",
+      ${result.passCount}::int, ${result.totalCount}::int,
+      1, ${result.code}, ${flowchart}::jsonb, CURRENT_TIMESTAMP
+    )
+    ON CONFLICT ("userId", "questionId") DO UPDATE SET
+      "status" = CASE WHEN EXCLUDED."status" = 'SOLVED' THEN EXCLUDED."status" ELSE p."status" END,
+      "bestScore" = GREATEST(p."bestScore", EXCLUDED."bestScore"),
+      "totalTests" = EXCLUDED."totalTests",
+      "attempts" = p."attempts" + 1,
+      "lastCode" = EXCLUDED."lastCode",
+      "lastFlowchart" = COALESCE(EXCLUDED."lastFlowchart", p."lastFlowchart"),
+      "updatedAt" = CURRENT_TIMESTAMP
+  `;
 }

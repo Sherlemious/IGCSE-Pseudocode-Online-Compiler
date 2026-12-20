@@ -2,15 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import type { GradeResult } from '@/modules/practice/autograder';
 
-const { getQuestionForGrade, upsert, updateMany, auth, grade } = vi.hoisted(() => ({
+const { getQuestionForGrade, executeRaw, auth, grade } = vi.hoisted(() => ({
   getQuestionForGrade: vi.fn(),
-  upsert: vi.fn(),
-  updateMany: vi.fn(),
+  executeRaw: vi.fn(),
   auth: vi.fn(),
   grade: vi.fn(),
 }));
 vi.mock('@/shared/db', () => ({
-  prisma: { progress: { upsert, updateMany } },
+  prisma: { $executeRaw: executeRaw },
 }));
 vi.mock('@/shared/lib/catalogCache', () => ({ getQuestionForGrade }));
 vi.mock('@/modules/auth/auth', () => ({ auth }));
@@ -73,8 +72,7 @@ describe('grade route access control', () => {
     vi.resetAllMocks();
     __resetRateLimit();
     grade.mockResolvedValue(passed);
-    upsert.mockResolvedValue({});
-    updateMany.mockResolvedValue({});
+    executeRaw.mockResolvedValue(1);
   });
 
   it('grades an EASY question for an anonymous user (200)', async () => {
@@ -88,7 +86,7 @@ describe('grade route access control', () => {
     expect(body.totalCount).toBe(1);
     expect(body.results).toHaveLength(1);
     // Anonymous grade never touches progress.
-    expect(upsert).not.toHaveBeenCalled();
+    expect(executeRaw).not.toHaveBeenCalled();
   });
 
   it.each(['MEDIUM', 'HARD'] as const)(
@@ -115,7 +113,10 @@ describe('grade route access control', () => {
     const body = await response.json();
     expect(body.passCount).toBe(1);
     // Signed-in grade records progress.
-    expect(upsert).toHaveBeenCalledOnce();
+    expect(executeRaw).toHaveBeenCalledOnce();
+    const [sql, ...values] = executeRaw.mock.calls[0];
+    expect(sql.join('?')).toContain('ON CONFLICT ("userId", "questionId") DO UPDATE');
+    expect(values).toEqual(['student1', 'q1', 'SOLVED', 1, 1, 'OUTPUT "Ada"\n', null]);
   });
 
   it('rejects oversized code before grading (413)', async () => {
@@ -133,8 +134,7 @@ describe('grade route — flowchart answers', () => {
     vi.resetAllMocks();
     __resetRateLimit();
     grade.mockResolvedValue(passed);
-    upsert.mockResolvedValue({});
-    updateMany.mockResolvedValue({});
+    executeRaw.mockResolvedValue(1);
     auth.mockResolvedValue({ user: { id: 'student1' } });
   });
 
@@ -145,7 +145,8 @@ describe('grade route — flowchart answers', () => {
     expect(grade).toHaveBeenCalledWith('OUTPUT "Ada"\n', [], 'Ada');
     const body = await response.json();
     expect(body.flowchartErrors).toEqual([]);
-    expect(upsert.mock.calls[0][0].create.lastFlowchart).toMatchObject({ version: 1 });
+    expect(executeRaw).toHaveBeenCalledOnce();
+    expect(JSON.parse(executeRaw.mock.calls[0].at(-1))).toMatchObject({ version: 1 });
   });
 
   it('fills only the blanks of a complete-the-flowchart template', async () => {
@@ -165,6 +166,7 @@ describe('grade route — flowchart answers', () => {
     expect(grade).not.toHaveBeenCalled();
     const body = await response.json();
     expect(body.passCount).toBe(0);
+    expect(executeRaw.mock.calls[0].slice(1, 6)).toEqual(['student1', 'q1', 'ATTEMPTED', 0, 1]);
     expect(body.flowchartErrors[0]).toMatchObject({ nodeId: 'o', category: 'flowchart_io_keyword' });
     expect(body.results[0].error.category).toBe('flowchart_io_keyword');
   });
