@@ -77,7 +77,7 @@ export default function PaymentsPausedDialog({ plan, surface, defaultEmail, onCl
         shownFor.current = null;
         onClose();
       }}
-      title="Payments are paused for a few days"
+      title="Payments are paused"
       icon={<Clock className="h-4 w-4 text-primary" />}
       widthClass="max-w-md"
     >

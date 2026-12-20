@@ -836,7 +836,7 @@ export default function PricingClient({
 
       {PAYMENTS_PAUSED && (
         <div className="mx-auto mb-6 max-w-2xl rounded-xl border border-warning/40 bg-warning/5 px-4 py-3 text-center text-sm text-light-text" role="status">
-          Payments are paused for a few days while we move to a new payment provider. Pick a plan below to
+          Payments are paused while we move to a new payment provider. Pick a plan below to
           leave your email, and we&apos;ll tell you when it&apos;s back. Plans you already paid for keep working.
         </div>
       )}
