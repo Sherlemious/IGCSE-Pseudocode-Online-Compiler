@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+# Git supplies one line per ref. Run once for branch updates, never for a
+# deletion, a tag-only push or a push with nothing to send.
+while read -r local_ref local_oid remote_ref remote_oid; do
+  case "$remote_ref" in
+    refs/heads/*)
+      [ "$local_ref" != "(delete)" ] || continue
+      echo "Checking the local app before pushing to $remote_ref..."
+      # Use CI placeholders for generation so this also works without .env.
+      export DATABASE_URL=postgresql://ci:ci@localhost:5432/ci
+      export DIRECT_URL="$DATABASE_URL"
+      exec npm --prefix app run check </dev/null
+      ;;
+  esac
+done

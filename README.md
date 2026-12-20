@@ -169,11 +169,18 @@ Also ensure Authorized JavaScript origins include both `https://pseudocode-compi
 npm run db:migrate    # run Prisma migrations
 npm run db:seed       # seed the database
 npm run db:studio     # open Prisma Studio
+npm run check         # generate types, type-check, lint and run tests
 npm run lint          # ESLint
 npm test              # run the Vitest suite (interpreter, converters, formatter)
 npm run test:watch    # Vitest in watch mode
 npm run build         # production build
 ```
+
+### Automatic pre-push checks
+
+From the repository root, run `git config --local core.hooksPath .githooks` once per clone. This setting replaces any existing custom hooks path for this clone.
+
+The hook runs `npm run check` in `app/` once per branch push and stops the push if a check fails. It uses installed dependencies and checks the current working tree, including uncommitted edits. Tag-only pushes and branch deletions skip the checks.
 
 ### Regenerating the Parser
 
