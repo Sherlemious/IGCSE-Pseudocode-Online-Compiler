@@ -51,7 +51,7 @@ import {
   hasShownSavePrompt,
   markSavePromptShown,
 } from './savePrompt';
-import { fetchPlaygroundSnapshot, putPlaygroundSnapshot } from './playgroundSnapshot';
+import { fetchPlaygroundSnapshot, putPlaygroundSnapshot, saveLocalPlayground } from './playgroundSnapshot';
 
 const FEEDBACK_RUN_THRESHOLD = 2;
 const FEEDBACK_RUN_LS_KEY = 'compiler_run_count';
@@ -141,10 +141,7 @@ const CompilerPage: React.FC = () => {
   const hadLocalOnMount = useRef(false);
   const skipCloudHydrate = useRef(false);
   const hydratedRef = useRef(false);
-  const isSignedInRef = useRef(false);
-  useEffect(() => {
-    isSignedInRef.current = authStatus === 'authenticated';
-  }, [authStatus]);
+  const snapshotUserId = authStatus === 'authenticated' ? session?.user?.id : undefined;
 
   const {
     entries,
@@ -236,23 +233,23 @@ const CompilerPage: React.FC = () => {
   // Hydrate from the account snapshot on a new device; otherwise push this
   // browser's autosave up so "Save this program" is a real cloud copy.
   useEffect(() => {
-    if (authStatus !== 'authenticated') return;
+    if (!snapshotUserId) return;
     let cancelled = false;
     (async () => {
       try {
         if (!skipCloudHydrate.current && !hadLocalOnMount.current) {
           const cloud = await fetchPlaygroundSnapshot();
           if (cancelled) return;
-          if (cloud != null && cloud !== '') {
+          if (cloud != null) {
             savedCode.current = cloud;
             setTabs([{ id: 'main', name: 'main.pseudo', content: cloud }]);
-            try { localStorage.setItem(AUTOSAVE_KEY, cloud); } catch { /* ignore */ }
+            try { saveLocalPlayground(cloud, snapshotUserId); } catch { /* ignore */ }
             hadLocalOnMount.current = true;
             return;
           }
         }
         const local = localStorage.getItem(AUTOSAVE_KEY);
-        if (local != null) await putPlaygroundSnapshot(local);
+        if (local == null || !(await putPlaygroundSnapshot(snapshotUserId, local)) || cancelled) return;
         try {
           if (sessionStorage.getItem(SAVE_PROMPT_PENDING_TOAST_KEY)) {
             sessionStorage.removeItem(SAVE_PROMPT_PENDING_TOAST_KEY);
@@ -264,7 +261,7 @@ const CompilerPage: React.FC = () => {
       }
     })();
     return () => { cancelled = true; };
-  }, [authStatus]);
+  }, [snapshotUserId]);
 
   useEffect(() => {
     if (authStatus === 'authenticated') setSaveSheetOpen(false);
@@ -360,8 +357,9 @@ const CompilerPage: React.FC = () => {
   useEffect(() => {
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
+      saveTimer.current = undefined;
       try {
-        localStorage.setItem(AUTOSAVE_KEY, mainTabContent);
+        saveLocalPlayground(mainTabContent);
       } catch {
         toast.error('Autosave failed: Storage full?');
       }
@@ -371,17 +369,22 @@ const CompilerPage: React.FC = () => {
 
   useEffect(() => {
     clearTimeout(cloudSaveTimer.current);
-    if (!hydratedRef.current || !isSignedInRef.current) return;
+    if (!hydratedRef.current || !snapshotUserId) return;
     cloudSaveTimer.current = setTimeout(() => {
-      void putPlaygroundSnapshot(mainTabContent);
+      void putPlaygroundSnapshot(snapshotUserId, mainTabContent);
     }, CLOUD_AUTOSAVE_DELAY);
     return () => clearTimeout(cloudSaveTimer.current);
-  }, [mainTabContent]);
+  }, [mainTabContent, snapshotUserId]);
 
   useEffect(() => {
     const flushCloud = () => {
-      if (hydratedRef.current && isSignedInRef.current) {
-        void putPlaygroundSnapshot(mainTabContent);
+      if (hydratedRef.current && snapshotUserId) {
+        if (saveTimer.current !== undefined) {
+          clearTimeout(saveTimer.current);
+          saveTimer.current = undefined;
+          try { saveLocalPlayground(mainTabContent); } catch { /* still try the cloud */ }
+        }
+        void putPlaygroundSnapshot(snapshotUserId, mainTabContent);
       }
     };
     const onVisibility = () => {
@@ -393,7 +396,7 @@ const CompilerPage: React.FC = () => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', flushCloud);
     };
-  }, [mainTabContent]);
+  }, [mainTabContent, snapshotUserId]);
 
   // Keep file editor tabs in sync with WRITEFILE/PUTRECORD and editor saves.
   // This prevents an open, stale tab from later restoring old
@@ -943,15 +946,20 @@ const CompilerPage: React.FC = () => {
           }}
           onFlushBeforeOAuth={() => {
             try {
-              localStorage.setItem(AUTOSAVE_KEY, mainTabContent);
+              saveLocalPlayground(mainTabContent);
               sessionStorage.setItem(SAVE_PROMPT_PENDING_TOAST_KEY, '1');
             } catch { /* ignore */ }
           }}
           onAuthenticated={async () => {
-            await updateSession();
+            hadLocalOnMount.current = true;
+            try { saveLocalPlayground(mainTabContent); } catch { /* still try the cloud */ }
+            const updated = await updateSession();
             setSaveSheetOpen(false);
-            await putPlaygroundSnapshot(mainTabContent);
-            toast.success('Program saved to your account');
+            if (updated?.user?.id && await putPlaygroundSnapshot(updated.user.id, mainTabContent)) {
+              toast.success('Program saved to your account');
+            } else {
+              toast.error('Could not confirm your cloud save. Please try again.');
+            }
             offerAfterRun();
           }}
         />
