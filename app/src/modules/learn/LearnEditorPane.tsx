@@ -10,13 +10,14 @@ import { captureLearn, learnLessonProps } from './telemetry';
 import type { LearnLesson, LearnLevel } from './types';
 
 type Props = {
+  courseId: string;
   syncLesson: (map: ProgressMap) => void;
   level: LearnLevel;
   lesson: LearnLesson;
   onPassed: (attempts: number) => void;
 };
 
-export default function LearnEditorPane({ level, lesson, onPassed, syncLesson }: Props) {
+export default function LearnEditorPane({ courseId, level, lesson, onPassed, syncLesson }: Props) {
   const [code, setCode] = useState(lesson.starterCode ?? '');
   const [inputValue, setInputValue] = useState('');
   const [check, setCheck] = useState<LessonCheckResult | null>(null);
@@ -74,7 +75,7 @@ export default function LearnEditorPane({ level, lesson, onPassed, syncLesson }:
         lastOk: result.ok,
         lastReason: result.reason,
         lastCode: code,
-      });
+      }, courseId);
       captureLearn(
         'learn_check_submitted',
         learnLessonProps(level, lesson, {
@@ -90,7 +91,7 @@ export default function LearnEditorPane({ level, lesson, onPassed, syncLesson }:
     } finally {
       setChecking(false);
     }
-  }, [attempts, code, lesson, level, onPassed, syncLesson]);
+  }, [courseId, attempts, code, lesson, level, onPassed, syncLesson]);
 
   const handleInputSubmit = (e: React.FormEvent) => {
     e.preventDefault();

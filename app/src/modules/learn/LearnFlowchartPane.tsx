@@ -16,13 +16,14 @@ import { captureLearn, learnLessonProps } from './telemetry';
 import type { LearnLesson, LearnLevel } from './types';
 
 type Props = {
+  courseId: string;
   syncLesson: (map: ProgressMap) => void;
   level: LearnLevel;
   lesson: LearnLesson;
   onPassed: (attempts: number) => void;
 };
 
-export default function LearnFlowchartPane({ level, lesson, onPassed, syncLesson }: Props) {
+export default function LearnFlowchartPane({ courseId, level, lesson, onPassed, syncLesson }: Props) {
   const start = useMemo(() => lessonFlowchartStart(lesson), [lesson]);
   const fillIn = !!lesson.flowchartBlanks?.length;
   const [doc, setDoc] = useState<FlowchartDoc>(start);
@@ -68,7 +69,7 @@ export default function LearnFlowchartPane({ level, lesson, onPassed, syncLesson
         lastOk: result.ok,
         lastReason: result.reason,
         lastCode: program.code,
-      });
+      }, courseId);
       captureLearn(
         'learn_check_submitted',
         learnLessonProps(level, lesson, {
@@ -85,7 +86,7 @@ export default function LearnFlowchartPane({ level, lesson, onPassed, syncLesson
     } finally {
       setChecking(false);
     }
-  }, [attempts, lesson, level, doc, program.code, onPassed, syncLesson]);
+  }, [courseId, attempts, lesson, level, doc, program.code, onPassed, syncLesson]);
 
   const shownIssues =
     check && !check.ok && check.nodeId

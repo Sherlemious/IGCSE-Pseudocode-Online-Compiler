@@ -9,7 +9,7 @@ import CourseChooser from './CourseChooser';
 import LearnPathMap from './LearnPathMap';
 import { findLesson, flattenLessons, lessonHref } from './path';
 import { formatMinutes, levelTitle } from './pathTheme';
-import { isComplete, loadProgress, nextIncomplete, type ProgressMap } from './progress';
+import { isComplete, loadProgress, nextIncomplete, repairMisplacedAttempts, type ProgressMap } from './progress';
 import { hydrateLearnProgress } from './progressSync';
 import { writeExamChoice } from './examChoice';
 import { captureLearn, learnCourseProps, learnLessonProps } from './telemetry';
@@ -51,9 +51,10 @@ export default function LearnLadder({
 
   useEffect(() => {
     if (status === 'loading') return;
+    repairMisplacedAttempts();
     let cancelled = false;
     void (async () => {
-      const hydrated = status === 'authenticated' ? await hydrateLearnProgress(course.id) : null;
+      const hydrated = status === 'authenticated' ? await hydrateLearnProgress(course) : null;
       if (cancelled) return;
       const map = hydrated?.progress ?? loadProgress(course.id);
       setProgress(map);

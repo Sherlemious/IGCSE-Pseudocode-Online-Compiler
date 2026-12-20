@@ -1,4 +1,5 @@
-import { COURSE_ID } from './types';
+import { COURSE_ID, type LearnCourse } from './types';
+import { flattenLessons } from './path';
 import {
   loadProgress,
   mergeProgress,
@@ -29,7 +30,7 @@ export async function fetchLearnProgress(courseId: string = COURSE_ID): Promise<
 
 export async function persistLearnProgress(
   lessons: ProgressMap,
-  courseId: string = COURSE_ID,
+  courseId: string,
 ): Promise<void> {
   if (Object.keys(lessons).length === 0) return;
   try {
@@ -44,14 +45,23 @@ export async function persistLearnProgress(
 }
 
 export async function hydrateLearnProgress(
-  courseId: string = COURSE_ID,
+  course: LearnCourse,
 ): Promise<{ progress: ProgressMap; premiumAccess: boolean | null }> {
+  const courseId = course.id;
   const remote = await fetchLearnProgress(courseId);
   // Include attempts made while the request was in flight.
   const local = loadProgress(courseId);
   if (!remote) return { progress: local, premiumAccess: null };
   const merged = mergeProgress(local, remote.lessons);
   saveProgress(merged, courseId);
-  void persistLearnProgress(changedLessons(merged, remote.lessons), courseId);
+  // A retired lesson, misplaced id or expired plan must not block other saves.
+  const changes = changedLessons(merged, remote.lessons);
+  const allowed: ProgressMap = {};
+  for (const { level, lesson } of flattenLessons(course)) {
+    if (lesson.playable && (level.free || remote.premiumAccess) && changes[lesson.id]) {
+      allowed[lesson.id] = changes[lesson.id];
+    }
+  }
+  void persistLearnProgress(allowed, courseId);
   return { progress: merged, premiumAccess: remote.premiumAccess };
 }

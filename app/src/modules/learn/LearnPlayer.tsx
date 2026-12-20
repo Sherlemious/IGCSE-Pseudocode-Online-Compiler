@@ -23,6 +23,7 @@ import {
   loadProgress,
   markAttempt,
   markComplete,
+  repairMisplacedAttempts,
   type ProgressMap,
 } from './progress';
 import { hydrateLearnProgress, persistLearnProgress } from './progressSync';
@@ -76,6 +77,7 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
 
   useEffect(() => {
     if (status === 'loading') return;
+    repairMisplacedAttempts();
     let cancelled = false;
     setMobilePane('lesson');
     if (status === 'authenticated') {
@@ -108,7 +110,7 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
     void (async () => {
       const local = loadProgress(course.id);
       if (!cancelled) setProgress(local);
-      const hydrated = status === 'authenticated' ? await hydrateLearnProgress(course.id) : null;
+      const hydrated = status === 'authenticated' ? await hydrateLearnProgress(course) : null;
       if (cancelled) return;
       const map = hydrated?.progress ?? local;
       setProgress(map);
@@ -755,6 +757,7 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
         >
           {isFlowchart ? (
             <LearnFlowchartPane
+              courseId={course.id}
               syncLesson={syncLesson}
               level={level}
               lesson={lesson}
@@ -765,6 +768,7 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
             />
           ) : hasEditor ? (
             <LearnEditorPane
+              courseId={course.id}
               syncLesson={syncLesson}
               level={level}
               lesson={lesson}

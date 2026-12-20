@@ -1,4 +1,4 @@
-import { COURSE_ID } from './types';
+import { ALEVEL_COURSE_ID, COURSE_ID } from './types';
 import type { LearnCourse, LearnLesson } from './types';
 import { findLevelForLesson, flattenLessons } from './path';
 
@@ -16,6 +16,31 @@ export type LessonProgress = {
 };
 
 export type ProgressMap = Record<string, LessonProgress>;
+
+/** Older editor builds wrote A Level attempts under the IGCSE storage key.
+ * Save the destination first so a quota failure never loses the only copy. */
+export function repairMisplacedAttempts(): void {
+  try {
+    const igcse = loadProgress(COURSE_ID);
+    const misplaced = Object.keys(igcse).filter((id) => /^as\d+\.\d+$/.test(id));
+    if (!misplaced.length) return;
+    const key = storageKey(ALEVEL_COURSE_ID);
+    const target: ProgressMap = JSON.parse(localStorage.getItem(key) ?? '{}');
+    if (!target || typeof target !== 'object' || Array.isArray(target)) return;
+    for (const id of misplaced) {
+      const attempt = igcse[id];
+      const existing = target[id];
+      const merged = existing ? mergeLesson(existing, attempt) : attempt;
+      merged.lastCode ??= attempt.lastCode ?? existing?.lastCode;
+      target[id] = merged;
+      delete igcse[id];
+    }
+    localStorage.setItem(key, JSON.stringify(target));
+    localStorage.setItem(storageKey(COURSE_ID), JSON.stringify(igcse));
+  } catch {
+    /* Storage unavailable or full. Retry next visit. */
+  }
+}
 
 export type LessonProgressPatch = {
   lastOk?: boolean;
@@ -50,8 +75,8 @@ function capCode(code: string | undefined): string | undefined {
 
 export function markAttempt(
   lessonId: string,
-  extra: LessonProgressPatch = {},
-  courseId: string = COURSE_ID,
+  extra: LessonProgressPatch,
+  courseId: string,
 ): ProgressMap {
   const map = loadProgress(courseId);
   const prev = map[lessonId];
@@ -74,7 +99,7 @@ export function markComplete(lessonId: string, attempts?: number, courseId: stri
   const now = new Date().toISOString();
   map[lessonId] = {
     completedAt: prev?.completedAt || now,
-    attempts: attempts ?? prev?.attempts ?? 1,
+    attempts: Math.max(attempts ?? 1, prev?.attempts ?? 0),
     lastOk: true,
     lastReason: prev?.lastReason ?? 'passed',
     lastCode: prev?.lastCode,
