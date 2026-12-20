@@ -1,4 +1,4 @@
-import { gradeSubmission } from '@/modules/practice/autograder';
+import { createSubmissionGrader } from '@/modules/practice/autograder';
 import type { QuickFix } from '@/modules/interpreter/quickFix';
 import type { FlowchartDoc } from '@/modules/interpreter/converters/flowchartDoc';
 import { flowchartToPseudocode } from '@/modules/interpreter/converters/flowchartToPseudocode';
@@ -241,10 +241,11 @@ export async function checkLessonCode(lesson: LearnLesson, code: string): Promis
     return { ok: false, reason: 'no_tests', message: 'This lesson has nothing to check yet.' };
   }
 
+  const grade = createSubmissionGrader(code);
   for (let i = 0; i < cases.length; i++) {
     const test = cases[i];
     const initialFiles = test.initialFiles ? JSON.stringify(test.initialFiles) : undefined;
-    const result = await gradeSubmission(code, test.inputs, test.expectedOutput, initialFiles);
+    const result = await grade({ inputs: test.inputs, expectedOutput: test.expectedOutput, initialFiles });
     if (result.error) {
       const where = result.error.line ? ` (line ${result.error.line})` : '';
       return {

@@ -1,4 +1,4 @@
-import { Interpreter, parse, PseudocodeError } from '@/modules/interpreter';
+import { Interpreter, parse, PseudocodeError, type ParseResult } from '@/modules/interpreter';
 import { ServerVirtualFileSystem } from '@/modules/interpreter/core/serverFilesystem';
 import {
   categorizeParseError,
@@ -52,12 +52,27 @@ export async function gradeSubmission(
   expectedOutput: string,
   initialFiles?: string | null,
   timeoutMs = 10_000,
-  budget = { remaining: MAX_SUBMISSION_STEPS },
+): Promise<GradeResult> {
+  return createSubmissionGrader(code)({ inputs, expectedOutput, initialFiles }, timeoutMs);
+}
+
+/** Reuse the read-only syntax tree within this submission only. Each test
+ * still gets its own interpreter, filesystem, inputs, output and timer. */
+export function createSubmissionGrader(code: string, totalSteps = MAX_SUBMISSION_STEPS) {
+  const submission: { parsed?: ParseResult; remaining: number } = { remaining: totalSteps };
+  return (test: GradeTestCase, timeoutMs = 10_000) => runTest(code, submission, test, timeoutMs);
+}
+
+async function runTest(
+  code: string,
+  submission: { parsed?: ParseResult; remaining: number },
+  { inputs, expectedOutput, initialFiles }: GradeTestCase,
+  timeoutMs: number,
 ): Promise<GradeResult> {
   const start = Date.now();
 
-  // 1. Parse
-  const { tree, errors } = parse(code);
+  // Parse lazily so an empty or already expired batch does no work.
+  const { tree, errors } = submission.parsed ??= parse(code);
   if (errors.length > 0) {
     const e = errors[0];
     const lines = code.split('\n');
@@ -116,7 +131,7 @@ export async function gradeSubmission(
   const interpreter = new Interpreter(
     {
       onExecutionStep() {
-        if (++steps > MAX_TEST_STEPS || --budget.remaining < 0) stop('step_limit');
+        if (++steps > MAX_TEST_STEPS || --submission.remaining < 0) stop('step_limit');
       },
       onOutput(text: string) {
         if (stopReason) return;
@@ -253,7 +268,7 @@ export async function gradeTestCases(
 ): Promise<GradeResult[]> {
   const results: GradeResult[] = [];
   const deadline = Date.now() + totalBudgetMs;
-  const budget = { remaining: totalSteps };
+  const grade = createSubmissionGrader(code, totalSteps);
   let skipReason: string | null = null;
   for (const test of testCases) {
     const remaining = deadline - Date.now();
@@ -269,14 +284,7 @@ export async function gradeTestCases(
     }
     let result: GradeResult;
     try {
-      result = await gradeSubmission(
-        code,
-        test.inputs,
-        test.expectedOutput,
-        test.initialFiles,
-        Math.min(testTimeoutMs, remaining),
-        budget,
-      );
+      result = await grade(test, Math.min(testTimeoutMs, remaining));
     } catch (e) {
       result = {
         passed: false,

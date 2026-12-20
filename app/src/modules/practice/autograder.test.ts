@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import * as interpreter from '@/modules/interpreter';
 import { gradeSubmission, gradeTestCases, MAX_OUTPUT_LINES } from './autograder';
 
 const readFile = (name: string) => `DECLARE line : STRING
@@ -74,6 +75,23 @@ ENDWHILE
 });
 
 describe('gradeTestCases', () => {
+  it('parses once per submission and isolates test files and EOF state', async () => {
+    const parse = vi.spyOn(interpreter, 'parse');
+    try {
+      const tests = ['Ada', 'Lin'].map((name) => ({
+        inputs: [], expectedOutput: name, initialFiles: JSON.stringify({ 'names.txt': name }),
+      }));
+      const results = await gradeTestCases(readFile('names.txt'), tests);
+      expect(results.map((r) => r.passed)).toEqual([true, true]);
+      expect(parse).toHaveBeenCalledTimes(1);
+      const invalid = await gradeTestCases('OUTPUT (', tests);
+      expect(invalid.map((r) => r.error?.kind)).toEqual(['parse', 'parse']);
+      expect(parse).toHaveBeenCalledTimes(2);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   it('shares a deterministic work budget across tests even before a timer can fire', async () => {
     const test = { inputs: [], expectedOutput: '1' };
     const results = await gradeTestCases('OUTPUT 1', [test, test, test], { totalSteps: 1 });
