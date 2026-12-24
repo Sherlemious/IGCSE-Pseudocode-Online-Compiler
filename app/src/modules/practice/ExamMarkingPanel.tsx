@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle, GraduationCap, XCircle } from 'lucide-react';
-import { useFeatureFlagEnabled } from 'posthog-js/react';
+import { useHydratedFlag } from '@/modules/telemetry/useHydratedFlag';
 import { captureEvent } from '@/modules/interpreter/analytics';
 import { authHref } from '@/modules/auth/callback';
 import { EXAM_MARKING_FLAG } from '@/modules/billing/featureFlags';
@@ -49,7 +49,7 @@ export default function ExamMarkingPanel({
   const [error, setError] = useState<{ message: string; kind: 'plain' | 'upgrade' | 'done' } | null>(null);
   const [showPoints, setShowPoints] = useState(false);
   // PostHog decides who sees it; the route checks the same flag again.
-  const enabled = useFeatureFlagEnabled(EXAM_MARKING_FLAG);
+  const enabled = useHydratedFlag(EXAM_MARKING_FLAG);
 
   const mark = async (from: 'results' | 'toolbar' = 'results') => {
     setState('marking');

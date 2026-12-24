@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from '@/shared/ui/HoverPrefetchLink';
 import { useSession } from 'next-auth/react';
 import { Lock, CheckCircle, Crown, FileText, ArrowRight, Sparkles, School, GraduationCap } from 'lucide-react';
-import { useFeatureFlagEnabled } from 'posthog-js/react';
+import { useHydratedFlag } from '@/modules/telemetry/useHydratedFlag';
 import { EXAM_MARKING_FLAG } from '@/modules/billing/featureFlags';
 import { authHref } from '@/modules/auth/callback';
 import { PracticeFilters } from './PracticeFilters';
@@ -58,7 +58,7 @@ export default function PracticeIndex({
   const [premiumAccess, setPremiumAccess] = useState(!gatingEnabled);
   // The upsell waits for the access answer, so a paying student never sees it flash.
   const [accessKnown, setAccessKnown] = useState(false);
-  const examMarkingOn = useFeatureFlagEnabled(EXAM_MARKING_FLAG) === true;
+  const examMarkingOn = useHydratedFlag(EXAM_MARKING_FLAG);
 
   useEffect(() => {
     if (authStatus !== 'authenticated') {
