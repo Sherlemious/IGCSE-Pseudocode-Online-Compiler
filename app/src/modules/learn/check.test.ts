@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { checkLessonCode } from './check';
+import { looksLikeOwnProgram } from './programHandoff';
 import type { LearnLesson } from './types';
 
 const fileLesson: LearnLesson = {
@@ -104,7 +105,7 @@ describe('checkLessonCode feedback', () => {
       tests: undefined,
       expectedOutput: 'Ready\nSet\nGo',
     };
-    const result = await checkLessonCode(lesson, 'OUTPUT "Ready"\nOUTPUT "Set"\nOUTPUT "go"');
+    const result = await checkLessonCode(lesson, 'OUTPUT "Ready"\nOUTPUT "Set"\nOUTPUT "go"', { strict: true });
     expect(result.message).toBe('`go` should be `Go`.');
     expect(result.line).toBe(3);
   });
@@ -115,7 +116,7 @@ describe('checkLessonCode feedback', () => {
       tests: undefined,
       expectedOutput: 'Ready\nSet\nGo',
     };
-    const result = await checkLessonCode(lesson, 'OUTPUT "ready"\nOUTPUT "set"\nOUTPUT "go"');
+    const result = await checkLessonCode(lesson, 'OUTPUT "ready"\nOUTPUT "set"\nOUTPUT "go"', { strict: true });
     expect(result.message).toContain('need capitals');
     expect(result.message).toContain('`ready`, `set`, then `go`');
     expect(result.line).toBe(1);
@@ -123,7 +124,7 @@ describe('checkLessonCode feedback', () => {
 
   it('points at capitals when a keyword is written in lowercase', async () => {
     const lesson: LearnLesson = { ...celsius, tests: undefined, expectedOutput: '1', mustContain: ['FOR'] };
-    const result = await checkLessonCode(lesson, 'for i <- 1 to 1\n  output i\nnext i');
+    const result = await checkLessonCode(lesson, 'for i <- 1 to 1\n  output i\nnext i', { strict: true });
     expect(result.message).toContain('you wrote `for`');
   });
 });
@@ -149,7 +150,7 @@ describe('checkLessonCode extra-output explanations', () => {
   });
 
   it('explains missing spaces from comma OUTPUT', async () => {
-    const result = await checkLessonCode(lesson('Ada is 36'), 'OUTPUT "Ada", "is", 36');
+    const result = await checkLessonCode(lesson('Ada is 36'), 'OUTPUT "Ada", "is", 36', { strict: true });
     expect(result.message).toContain('wrong spacing');
   });
 
@@ -178,5 +179,87 @@ describe('mustContain ignores comments', () => {
   it('still finds the needle in code, and keeps // inside a string', async () => {
     const result = await checkLessonCode(divLesson, 'OUTPUT 7 DIV 2 // DIV');
     expect(result.ok).toBe(true);
+  });
+});
+
+describe('lenient checks (the default)', () => {
+  const out = (expectedOutput: string, extra: Partial<LearnLesson> = {}): LearnLesson => ({
+    ...celsius,
+    tests: undefined,
+    expectedOutput,
+    ...extra,
+  });
+
+  it('lets capitals and spaces off, and says what the paper wants', async () => {
+    const result = await checkLessonCode(out('Ready\nAda is 36'), 'OUTPUT "ready"\nOUTPUT "Ada", "is", 36');
+    expect(result).toMatchObject({ ok: true, lenient: true });
+    expect(result.message).toContain('In the exam, copy the output exactly');
+    expect(result.message).toContain('`Ready / Ada is 36`');
+  });
+
+  it('says nothing extra when the answer is exact', async () => {
+    const result = await checkLessonCode(out('Ready'), 'OUTPUT "Ready"');
+    expect(result.lenient).toBeUndefined();
+    expect(result.message).toBe('Output matches.');
+  });
+
+  it('fails the same answers when strict', async () => {
+    const strict = { strict: true };
+    expect((await checkLessonCode(out('Ready'), 'OUTPUT "ready"', strict)).ok).toBe(false);
+    expect((await checkLessonCode(out('Ada is 36'), 'OUTPUT "Ada", "is", 36', strict)).ok).toBe(false);
+  });
+
+  it('still wants the right words, lines and numbers', async () => {
+    expect((await checkLessonCode(out('Ready\nSet'), 'OUTPUT "Ready Set"')).ok).toBe(false);
+    expect((await checkLessonCode(out('Ready\nSet'), 'OUTPUT "set"\nOUTPUT "ready"')).ok).toBe(false);
+    expect((await checkLessonCode(out('1 2'), 'OUTPUT 12')).ok).toBe(false);
+    expect((await checkLessonCode(out('Go!'), 'OUTPUT "Go"')).ok).toBe(false);
+  });
+
+  it('does not mention capitals when only the order is wrong', async () => {
+    const result = await checkLessonCode(out('Ready\nSet'), 'OUTPUT "set"\nOUTPUT "ready"');
+    expect(result.message).toContain('Wrong order');
+    expect(result.message).not.toContain('capitals');
+  });
+
+  it('stays exact in a lesson about exact output', async () => {
+    const result = await checkLessonCode(out('Score: 42', { exactOutput: true }), 'OUTPUT "Score:", 42');
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain('wrong spacing');
+  });
+
+  it('keeps comparing capitals in a lesson about capitals', async () => {
+    const lesson = out('HELLO', { solutionCode: 'OUTPUT UCASE("hello")' });
+    expect((await checkLessonCode(lesson, 'OUTPUT "hello"')).ok).toBe(false);
+  });
+
+  it('finds required code in any capitals and spacing', async () => {
+    const loop = out('1', { mustContain: ['FOR', 'NEXT'] });
+    const pass = await checkLessonCode(loop, 'for i <- 1 to 1\n  output i\nnext i');
+    expect(pass.ok).toBe(true);
+    expect(pass.message).toContain('write `FOR` in capitals');
+    const count = out('1', { mustContain: ['Count <- Count + 1'] });
+    expect((await checkLessonCode(count, 'Count <- 0\nCount←Count+1\nOUTPUT Count')).ok).toBe(true);
+  });
+
+  it('does not find a keyword inside another word, a string or a comment', async () => {
+    const lesson = out('1', { mustContain: ['TO'] });
+    for (const code of ['Total <- 1\nOUTPUT Total', 'X <- "to"\nOUTPUT 1', 'OUTPUT 1 // to']) {
+      expect((await checkLessonCode(lesson, code)).reason).toBe('must_contain');
+    }
+  });
+});
+
+describe('looksLikeOwnProgram', () => {
+  const lesson: LearnLesson = { ...celsius, tests: undefined, expectedOutput: 'Hi', solutionCode: 'OUTPUT "Hi"' };
+
+  it('spots INPUT in a lesson that has none, and a much longer program', () => {
+    expect(looksLikeOwnProgram(lesson, 'INPUT Name\nOUTPUT Name')).toBe(true);
+    expect(looksLikeOwnProgram(lesson, 'OUTPUT 1\n'.repeat(12))).toBe(true);
+  });
+
+  it('leaves an attempt at the lesson alone', () => {
+    expect(looksLikeOwnProgram(lesson, 'OUTPUT "Hello"\n// INPUT comes later')).toBe(false);
+    expect(looksLikeOwnProgram(celsius, 'INPUT C\nOUTPUT C')).toBe(false);
   });
 });

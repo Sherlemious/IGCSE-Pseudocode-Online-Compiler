@@ -14,6 +14,7 @@ import {
   type Diagnosis,
   type SourceContext,
 } from './errorDiagnosis';
+import { chainedComparisonMessage, findChainedComparison, firstChainedComparison } from './chainedComparison';
 
 export type { SourceContext } from './errorDiagnosis';
 
@@ -555,6 +556,18 @@ function strayCloserHint(line: string, ctx?: SourceContext): LineDiagnosis | nul
  */
 function forLoopHint(line: string): LineDiagnosis | null {
   const t = line.trim();
+
+  // `FOR j <- TO 3`: nothing between the arrow and TO.
+  const noStart = t.match(/^FOR\s+([A-Za-z_]\w*)\s*(?:<-|←|:=|:|=)\s*TO\b\s*(\S+)?(\s+STEP\s+-?\w+)?/i);
+  if (noStart) {
+    const [, v, end, step] = noStart;
+    return {
+      category: 'for_start_missing',
+      message:
+        'This FOR loop has no start value. Put the first number before TO.\n' +
+        `  Example:\n    FOR ${v} <- 1 TO ${clip(end ?? '10', 20)}${step ?? ''}\n      OUTPUT ${v}\n    NEXT ${v}`,
+    };
+  }
 
   // Wrong operator between the counter and its start value.
   const withOp = t.match(/^FOR\s+([A-Za-z_]\w*)\s*(:=|:|=|<=|<(?!-))\s*/i);
@@ -1441,6 +1454,74 @@ function arrowInConditionHint(line: string): LineDiagnosis | null {
   };
 }
 
+/** Reserved words a student is likely to pick as a routine name, with a name that works. */
+const ROUTINE_RENAMES: Record<string, string> = {
+  DIV: 'Divide',
+  MOD: 'Remainder',
+  INPUT: 'GetInput',
+  OUTPUT: 'ShowOutput',
+  PRINT: 'ShowOutput',
+  NEXT: 'MoveNext',
+  READ: 'ReadData',
+  WRITE: 'WriteData',
+  APPEND: 'AddItem',
+};
+
+// The A Level soft keywords (SET, NEW, DATE, …) are allowed as names.
+const SOFT_KEYWORDS = new Set([
+  'TYPE', 'SET', 'DATE', 'RANDOM', 'NEW', 'CLASS', 'SEEK', 'DEFINE', 'INHERITS',
+  'PUBLIC', 'PRIVATE', 'BYREF', 'BYVAL', 'GETRECORD', 'PUTRECORD',
+]);
+
+/** `PROCEDURE Div(N1 : REAL, N2 : REAL)`: the name is a keyword (capitals don't matter). */
+function reservedRoutineNameHint(line: string): LineDiagnosis | null {
+  const m = line.trim().match(/^(PROCEDURE|FUNCTION|CALL)\s+([A-Za-z]+)\s*(?:\(|\bRETURNS\b|\/\/|$)/i);
+  if (!m) return null;
+  const name = m[2];
+  const word = name.toUpperCase();
+  // `CALL PROCEDURE(5)`: the name is missing, not badly chosen.
+  if (word === 'PROCEDURE' || word === 'FUNCTION') return null;
+  if (SOFT_KEYWORDS.has(word) || !(KEYWORDS.includes(word) || word in ROUTINE_RENAMES)) return null;
+  const better = ROUTINE_RENAMES[word] ?? `My${word[0]}${word.slice(1).toLowerCase()}`;
+  const why =
+    word === 'DIV'
+      ? 'DIV already means whole-number division'
+      : word === 'MOD'
+        ? 'MOD already means the remainder after dividing'
+        : `${word} is already a pseudocode keyword`;
+  return {
+    category: 'reserved_routine_name',
+    detail: word.toLowerCase(),
+    message:
+      `You can't use \`${name}\` as a name: ${why}, in capitals or not.\n` +
+      `  Rename it here and everywhere you call it, for example \`${better}\`.`,
+  };
+}
+
+/** `90<=Mark>=100` on the flagged line. Also reported after a run: see runNotices.ts. */
+function chainedComparisonHint(line: string): LineDiagnosis | null {
+  const hit = findChainedComparison(line);
+  return hit && { category: 'chained_comparison', message: chainedComparisonMessage(hit) };
+}
+
+/** `Mark<40` alone on a line: a condition with no IF in front of it. */
+function bareConditionHint(line: string, ctx?: SourceContext): LineDiagnosis | null {
+  const cond = line.replace(/\/\/.*$/, '').trim();
+  if (!/^[A-Za-z_]\w*(?:\[[^\]]*\])?\s*(?:<=|>=|<>|<(?!-)|>)\s*(?:"[^"]*"|-?\d+(?:\.\d+)?|[A-Za-z_]\w*)$/.test(cond))
+    return null;
+  // `Otherwise >= "A"`, `OUTPUT > x`: a keyword is not the left side of a comparison.
+  if (KEYWORDS.includes(cond.match(/^\w+/)![0].toUpperCase())) return null;
+  const chained = ctx && firstChainedComparison(ctx.lines);
+  return {
+    category: 'bare_condition',
+    message:
+      'This line is only a condition, so it needs an IF in front and THEN after it.\n' +
+      `  A new decision:                IF ${clip(cond)} THEN\n` +
+      `  Another case of the IF above:  ELSE IF ${clip(cond)} THEN` +
+      (chained ? `\n  Line ${chained.line} also needs changing: ${chained.correctedLine}` : ''),
+  };
+}
+
 /** `PROCEDURE Largest(...) RETURNS INTEGER` — only a FUNCTION returns a value. */
 function procedureReturnsHint(line: string): LineDiagnosis | null {
   const m = line.trim().match(/^PROCEDURE\s+([A-Za-z_]\w*)\s*(\([^)]*\))?.*\bRETURNS?\b\s*([A-Za-z]+)?/i);
@@ -1756,6 +1837,7 @@ function sourceLineHint(sourceLine: string | undefined, ctx?: SourceContext): Li
   if (!sourceLine || !sourceLine.trim()) return null;
   return (
     pythonHint(sourceLine) ??
+    reservedRoutineNameHint(sourceLine) ??
     stringLiteralHint(sourceLine) ??
     basicBlockHint(sourceLine) ??
     strayCloserHint(sourceLine, ctx) ??
@@ -1772,6 +1854,8 @@ function sourceLineHint(sourceLine: string | undefined, ctx?: SourceContext): Li
     reversedCompareHint(sourceLine) ??
     englishCompareHint(sourceLine) ??
     missingOperandHint(sourceLine) ??
+    chainedComparisonHint(sourceLine) ??
+    bareConditionHint(sourceLine, ctx) ??
     ifConditionHint(sourceLine) ??
     arrowInConditionHint(sourceLine) ??
     lineNumberHint(sourceLine) ??

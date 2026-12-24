@@ -45,6 +45,7 @@ export default function FlowchartTerminal({ entries, isRunning, waitingForInput,
             </div>
           );
         }
+        if (entry.kind === 'notice') return null; // not sent for flowcharts
         if (entry.submitted) {
           return (
             <div key={i} className="text-info/80">

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import * as Popover from '@radix-ui/react-popover';
-import { Settings, Minus, Plus, Check, WrapText, Pencil, Trash2, LogIn, Accessibility, Sparkles, BookMarked, ListIndentIncrease } from 'lucide-react';
+import { Settings, Minus, Plus, Check, WrapText, Pencil, Trash2, LogIn, Accessibility, Sparkles, BookMarked, ListIndentIncrease, SpellCheck } from 'lucide-react';
 import {
   themes,
   type PresetThemeId,
@@ -13,6 +13,7 @@ import {
 } from '@/theme';
 import dynamic from 'next/dynamic';
 import { OPEN_CHEATSHEET_EVENT } from '@/shared/lib/events';
+import { useStrictChecks } from '@/modules/learn/strictChecks';
 
 // The settings panel is in every page's header; the theme editor is rarely opened.
 const ThemeEditorModal = dynamic(() => import('@/theme/ThemeEditorModal'), { ssr: false });
@@ -32,6 +33,7 @@ export default function SettingsPanel() {
     autoIndent, setAutoIndent,
     customThemes, isSignedIn, requestThemes, themesLoading,
   } = useTheme();
+  const [strictChecks, setStrictChecks] = useStrictChecks();
 
   const {
     editor, openCreate, openEdit, closeEditor, handleSubmit,
@@ -250,6 +252,29 @@ export default function SettingsPanel() {
                 <Plus className="h-3.5 w-3.5 text-light-text" />
               </button>
             </div>
+          </div>
+
+          <div className="border-t border-border/50" />
+
+          <div>
+            <h3 className="text-xs font-semibold text-dark-text uppercase tracking-wider mb-3">Learn lessons</h3>
+            <button
+              onClick={() => setStrictChecks(!strictChecks)}
+              className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-background border border-border hover:border-border/80 transition text-left"
+              aria-label="Toggle strict lesson checks"
+              aria-pressed={strictChecks}
+            >
+              <span className="flex items-center gap-2 text-xs text-dark-text">
+                <SpellCheck className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Strict checks
+                  <span className="block text-[10px] text-dark-text/70">Capitals and spaces must match exactly</span>
+                </span>
+              </span>
+              <div className={`shrink-0 w-8 h-4 rounded-full transition-colors relative ${strictChecks ? 'bg-primary' : 'bg-border'}`}>
+                <div className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-transform ${strictChecks ? 'translate-x-4' : 'translate-x-0.5'}`} />
+              </div>
+            </button>
           </div>
 
           <div className="border-t border-border/50" />

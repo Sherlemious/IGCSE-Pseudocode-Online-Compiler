@@ -407,6 +407,23 @@ export function diagnoseStrayBlock(kind: 'ELSE' | 'ENDIF', ctx: SourceContext | 
     }
   }
 
+  // `WHILE … ELSE …`: the block this ELSE sits in is a loop that opened after any
+  // IF was closed.
+  const loop = open[open.length - 1];
+  if (kind === 'ELSE' && !innermostIf && loop && /^(?:WHILE|FOR|REPEAT)$/.test(loop.kind) && loop.line > lastEndif) {
+    const condition = loop.text.match(/^WHILE\s+(.*?)\s*(?:\bDO\b)?$/i)?.[1];
+    return {
+      detail: 'loop_else',
+      message:
+        `ELSE belongs to an IF, but this one is inside the ${loop.kind} loop from line ${loop.line}. A loop has no ELSE.\n` +
+        (condition
+          ? `  To choose once: change line ${loop.line} to  IF ${condition} THEN  and finish with ENDIF.\n` +
+            '  To repeat: replace ELSE with ENDWHILE. The lines after it run when the loop ends.'
+          : `  To choose inside the loop, put IF <condition> THEN above the lines that ELSE goes with, and ENDIF after them.\n` +
+            `  To run lines after the loop, close it first with ${closerFor(loop)}.`),
+    };
+  }
+
   if (!innermostIf && lastEndif) {
     return {
       detail: 'already_closed',

@@ -1,7 +1,9 @@
 export type OutputEntry =
   | { kind: 'output'; text: string }
   | { kind: 'input'; variableName: string; prompt?: string; value: string; submitted: boolean }
-  | { kind: 'error'; text: string };
+  | { kind: 'error'; text: string }
+  /** A tip after a clean run that probably didn't do what was meant. Not program output. */
+  | { kind: 'notice'; text: string };
 
 export interface DebugVariable {
   name: string;

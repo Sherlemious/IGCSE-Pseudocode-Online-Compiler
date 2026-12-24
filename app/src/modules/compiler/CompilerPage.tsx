@@ -46,6 +46,7 @@ import { offerReturnPass } from '@/modules/onboarding/returnPassToast';
 import { suggestPlaygroundPractice } from '@/modules/practice/playgroundPractice';
 import LearnFirstStart, { LEARN_FIRST_SEEN_KEY } from '@/modules/learn/LearnFirstStart';
 import { loadProgress } from '@/modules/learn/progress';
+import { takeHandedOffProgram } from '@/modules/learn/programHandoff';
 import {
   forceSavePromptFromUrl,
   hasShownSavePrompt,
@@ -158,6 +159,7 @@ const CompilerPage: React.FC = () => {
     noteFixApplied,
     noteErrorHelp,
     dismissErrorInfo,
+    lastRunHadNotice,
     breakpoints,
     traceRows,
     maxTraceRows,
@@ -172,8 +174,14 @@ const CompilerPage: React.FC = () => {
     toggleBreakpoint,
   } = useInterpreter({ feature: 'playground' });
 
+  // A program sent over from a lesson. In a ref because taking it clears it, and
+  // React runs mount effects twice in development.
+  const handedOff = useRef<ReturnType<typeof takeHandedOffProgram>>(null);
+  const [cameWithProgram, setCameWithProgram] = useState(false);
+
   // Load initial code on mount (client-only)
   useEffect(() => {
+    handedOff.current ??= takeHandedOffProgram();
     try {
       const params = new URLSearchParams(window.location.search);
       skipCloudHydrate.current = Boolean(params.get('code'));
@@ -183,7 +191,15 @@ const CompilerPage: React.FC = () => {
     }
     const code = loadInitialCode();
     savedCode.current = code;
-    setTabs([{ id: 'main', name: 'main.pseudo', content: code }]);
+    const sent = handedOff.current;
+    setTabs([
+      { id: 'main', name: 'main.pseudo', content: code },
+      ...(sent ? [{ id: `file:${sent.name}`, name: sent.name, content: sent.content }] : []),
+    ]);
+    if (sent) {
+      setActiveTabId(`file:${sent.name}`);
+      setCameWithProgram(true);
+    }
     hydratedRef.current = true;
     // Dev shortcut: ?survey=1 forces the feedback survey open immediately
     if (new URLSearchParams(window.location.search).get('survey') === '1') {
@@ -242,7 +258,7 @@ const CompilerPage: React.FC = () => {
           if (cancelled) return;
           if (cloud != null) {
             savedCode.current = cloud;
-            setTabs([{ id: 'main', name: 'main.pseudo', content: cloud }]);
+            setTabs((prev) => [{ id: 'main', name: 'main.pseudo', content: cloud }, ...prev.filter((t) => t.id !== 'main')]);
             try { saveLocalPlayground(cloud, snapshotUserId); } catch { /* ignore */ }
             hadLocalOnMount.current = true;
             return;
@@ -683,14 +699,17 @@ const CompilerPage: React.FC = () => {
     setOutputTab('terminal');
     const outcome = await run(activeTab.content, { cursorLine: cursor?.line });
 
+    // A tip means the program didn't do what they meant: a prompt would cover it,
+    // so those wait for the next clean run.
+    const cleanRun = outcome === 'success' && !lastRunHadNotice();
     if (
-      outcome === 'success' &&
+      cleanRun &&
       authStatus !== 'authenticated' &&
       (forceSavePromptFromUrl() || !hasShownSavePrompt())
     ) {
       markSavePromptShown();
       setSaveSheetOpen(true);
-    } else if (outcome === 'success') {
+    } else if (cleanRun) {
       // A return day's run asks for the May/June pass. The easy-question toast
       // keeps the first day. (The playground "start the Paper 2 Path" toast was
       // retired in Nov 2026: 0.8% clicked.)
@@ -720,7 +739,7 @@ const CompilerPage: React.FC = () => {
   const showPostRunCta =
     !interpreterRunning &&
     entries.length > 0 &&
-    !entries.some((e) => e.kind === 'error') &&
+    !entries.some((e) => e.kind === 'error' || e.kind === 'notice') &&
     !postRunCtaDismissed;
 
   useEffect(() => {
@@ -935,7 +954,7 @@ const CompilerPage: React.FC = () => {
         )}
       </div>
       <Footer isRunning={isRunning} cursor={cursor} lineCount={lineCount} />
-      {learnFirst === 'off' && <OnboardingTour />}
+      {learnFirst === 'off' && !cameWithProgram && <OnboardingTour />}
       {learnFirst === 'show' && <LearnFirstStart onUseCompiler={() => setLearnFirst('off')} />}
       {showFeedback && <FeedbackSurvey onDismiss={() => setShowFeedback(false)} />}
       {saveSheetOpen && (
