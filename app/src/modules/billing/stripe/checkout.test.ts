@@ -75,6 +75,25 @@ describe('createCheckout', () => {
     expect(sent().success_url).toMatch(/&guest=1&linked=1$/);
   });
 
+  it("charges the price for the buyer's country, and only for students", async () => {
+    const charged = async (priceKey: string, country: string | null, who = student) => {
+      await createCheckout(who, { priceKey, country });
+      return sent().line_items[0].price;
+    };
+    expect(await charged('pass_may_june', 'IN')).toBe('price_pass_may_june_in');
+    expect(sent().metadata).toMatchObject({ price_key: 'pass_may_june', price_region: 'in' });
+    expect(await charged('tier_student_month', 'PK')).toBe('price_tier_student_month_regional');
+    expect(await charged('pass_may_june', 'GB')).toBe('price_pass_may_june');
+    expect(await charged('pass_may_june', null)).toBe('price_pass_may_june');
+    expect(await charged('tier_small_year', 'IN', teacher)).toBe('price_tier_small_year');
+    expect(sent().metadata.price_region).toBeUndefined();
+  });
+
+  it('refuses a regional price the browser asks for by name', async () => {
+    await expect(createCheckout(student, { priceKey: 'pass_may_june_in', country: 'GB' })).rejects.toMatchObject({ code: 'UNKNOWN_PRICE' });
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('rejects unknown prices and forged parent links', async () => {
     await expect(createCheckout(student, { priceKey: 'price_123' })).rejects.toMatchObject({ code: 'UNKNOWN_PRICE' });
     await expect(createCheckout(null, { priceKey: 'pass_may_june', payFor: 'kid1.zzz.bad' })).rejects.toMatchObject({ code: 'PAY_LINK_INVALID' });

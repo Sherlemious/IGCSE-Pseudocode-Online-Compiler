@@ -17,6 +17,8 @@
  * already happened still grant time; it is no longer listed on /pricing.
  */
 
+import { REGIONAL_STUDENT_PRICES, type PriceRegion } from '../ppp';
+
 export const MONTH_PASS_USD = 2;
 export const SESSION_DISCOUNT = 0.33;
 
@@ -326,10 +328,10 @@ export function isTeacherPlan(plan: string | null | undefined): boolean {
 }
 
 /**
- * What the featured pass costs, for the Learn paywall. USD list price; Paddle
- * localises the real charge at checkout. Null when no session pass is on sale.
+ * What the featured pass costs in a price region, for the Learn paywall and the
+ * parent page: the amount checkout charges. Null when no session pass is on sale.
  */
-export function featuredPassOffer(now: Date = new Date()): {
+export function featuredPassOffer(now: Date = new Date(), region: PriceRegion = 'list'): {
   price: string;
   /** What checkout charges during the current offer. Null once that offer has ended. */
   salePrice: string | null;
@@ -344,14 +346,24 @@ export function featuredPassOffer(now: Date = new Date()): {
   const end = seriesEnd(pass.kind, now);
   const months = pass.kind === 'may_june' ? 10 : 6;
   const early = earlyBirdFor(pass.kind, now);
-  const saleUsd = early ? Number((pass.listUsd * (1 - early.percent / 100)).toFixed(2)) : null;
+  const regional = region === 'list' ? null : REGIONAL_STUDENT_PRICES[region];
+  const currency = regional?.currency ?? 'USD';
+  const price = regional ? regional.passes[pass.kind] / 100 : pass.listUsd;
+  const was = regional ? (regional.month * months) / 100 : pass.wasUsd;
+  const sale = early ? Number((price * (1 - early.percent / 100)).toFixed(2)) : null;
   return {
-    price: formatMajor(pass.listUsd, 'USD'),
-    salePrice: saleUsd != null ? formatMajor(saleUsd, 'USD') : null,
-    was: formatMajor(pass.wasUsd, 'USD'),
-    perMonth: formatMajor(pass.listUsd / months, 'USD'),
+    price: formatMajor(price, currency),
+    salePrice: sale != null ? formatMajor(sale, currency) : null,
+    was: formatMajor(was, currency),
+    perMonth: formatMajor(price / months, currency),
     until: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(end),
     months,
-    discountPct: pass.discountPct,
+    discountPct: regional ? Math.round((1 - price / was) * 100) : pass.discountPct,
   };
+}
+
+/** The Student plan's monthly price in a region, e.g. "$1.99" or "₹99". */
+export function studentMonthlyPrice(region: PriceRegion): string {
+  const regional = region === 'list' ? null : REGIONAL_STUDENT_PRICES[region];
+  return regional ? formatMajor(regional.month / 100, regional.currency) : formatMajor(MONTH_PASS.listUsd, 'USD');
 }

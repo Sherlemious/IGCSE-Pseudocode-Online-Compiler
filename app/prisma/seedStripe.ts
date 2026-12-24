@@ -14,8 +14,8 @@ import { TIER_COPY } from '../src/modules/billing/tierCopy';
 import {
   PASS_PRICES_USD_CENTS,
   TIER_PRICES_USD_CENTS,
-  passPriceKey,
-  tierPriceKey,
+  allCatalogPrices,
+  type CatalogPrice,
 } from '../src/modules/billing/stripe/catalog';
 import { stripeEnvForKey } from '../src/modules/billing/stripe/env';
 import type { PassKind } from '../src/modules/billing/paddle/passes';
@@ -43,30 +43,26 @@ async function ensureProduct(stripe: Stripe, key: string, name: string, descript
   return created;
 }
 
-async function ensurePrice(
-  stripe: Stripe,
-  productId: string,
-  lookupKey: string,
-  cents: number,
-  interval: 'month' | 'year' | null,
-) {
-  const existing = await stripe.prices.list({ lookup_keys: [lookupKey], active: true, limit: 1 });
+async function ensurePrice(stripe: Stripe, productId: string, price: CatalogPrice) {
+  const currency = price.currency.toLowerCase();
+  const label = `${price.key} (${(price.amount / 100).toFixed(2)} ${price.currency})`;
+  const existing = await stripe.prices.list({ lookup_keys: [price.key], active: true, limit: 1 });
   const current = existing.data[0];
-  if (current && current.unit_amount === cents && current.currency === 'usd') {
-    console.log(`  = ${lookupKey} (${(cents / 100).toFixed(2)} USD) already there`);
+  if (current && current.unit_amount === price.amount && current.currency === currency) {
+    console.log(`  = ${label} already there`);
     return;
   }
   await stripe.prices.create({
     product: productId,
-    currency: 'usd',
-    unit_amount: cents,
+    currency,
+    unit_amount: price.amount,
     tax_behavior: 'inclusive',
-    lookup_key: lookupKey,
+    lookup_key: price.key,
     transfer_lookup_key: Boolean(current),
-    metadata: { price_key: lookupKey },
-    ...(interval ? { recurring: { interval } } : {}),
+    metadata: { price_key: price.key },
+    ...(price.recurring ? { recurring: { interval: price.recurring } } : {}),
   });
-  console.log(`  + ${lookupKey} (${(cents / 100).toFixed(2)} USD)${current ? ' (replaced old amount)' : ''}`);
+  console.log(`  + ${label}${current ? ' (replaced old amount)' : ''}`);
 }
 
 async function main() {
@@ -75,15 +71,14 @@ async function main() {
   const stripe = new Stripe(key!);
   console.log(`Seeding ${env} catalog`);
 
-  for (const [slug, price] of Object.entries(TIER_PRICES_USD_CENTS)) {
+  const products = new Map<string, string>();
+  for (const slug of Object.keys(TIER_PRICES_USD_CENTS)) {
     const copy = TIER_COPY[slug as keyof typeof TIER_COPY];
     const taxCode = slug === 'student' ? TAX_PERSONAL : TAX_BUSINESS;
     const product = await ensureProduct(stripe, `tier_${slug}`, copy.name, copy.description, taxCode);
-    await ensurePrice(stripe, product.id, tierPriceKey(slug, 'month'), price.month, 'month');
-    await ensurePrice(stripe, product.id, tierPriceKey(slug, 'year'), price.year, 'year');
+    products.set(`tier_${slug}`, product.id);
   }
-
-  for (const [kind, cents] of Object.entries(PASS_PRICES_USD_CENTS)) {
+  for (const kind of Object.keys(PASS_PRICES_USD_CENTS)) {
     const product = await ensureProduct(
       stripe,
       `pass_${kind}`,
@@ -91,7 +86,11 @@ async function main() {
       'One-time student access to the paid learning path, practice questions and exam marking until the exam series ends.',
       TAX_PERSONAL,
     );
-    await ensurePrice(stripe, product.id, passPriceKey(kind as PassKind), cents, null);
+    products.set(`pass_${kind}`, product.id);
+  }
+
+  for (const price of allCatalogPrices()) {
+    await ensurePrice(stripe, products.get(price.product)!, price);
   }
 
   console.log('Done.');

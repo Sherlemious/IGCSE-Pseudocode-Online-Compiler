@@ -2,6 +2,7 @@ import { optionalUser } from '@/modules/auth/guards';
 import { createCheckout } from '@/modules/billing/stripe/checkout';
 import { enforceRateLimit, requesterKey } from '@/shared/http/rateLimit';
 import { oneOf, optionalText, readJson, requiredText } from '@/shared/http/input';
+import { requestCountry } from '@/shared/http/country';
 import { route } from '@/shared/http/route';
 
 export const runtime = 'nodejs';
@@ -22,6 +23,7 @@ export const POST = route(async (req) => {
     user ? { id: user.id, email: user.email ?? null, role: user.role ?? null } : null,
     {
       priceKey: requiredText(body.priceKey, 60, 'Choose a plan.'),
+      country: requestCountry(req.headers),
       from: optionalText(body.from, 60),
       payFor: optionalText(body.payFor, 200),
       guest: !user && guestRole ? { role: guestRole, email: optionalText(body.email, 200) } : null,

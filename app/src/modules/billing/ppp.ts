@@ -1,23 +1,24 @@
 /**
- * Purchasing-power / regional pricing — **student prices only**. Teacher plans
- * have no overrides: schools already charge enough to pay list price.
+ * Regional pricing — **student prices only**. Teacher plans have no regional
+ * amounts: schools pay the list price everywhere.
  *
- * Paddle is the source of truth for the actual amounts: set lower **per-country
- * price overrides** on each Price in the Paddle dashboard (target ≈ 40% below the
- * USD list price for these markets). The pricing page already calls
- * `PricePreview({ address: { countryCode } })` and renders whatever Paddle
- * returns, so the reduced prices show automatically — no amounts live here.
+ * Each region is its own Stripe price, found by a suffixed lookup key
+ * (`pass_may_june_regional`, `pass_may_june_in`; see `stripe/catalog.ts`). The
+ * country comes from the request on the server (`shared/http/country.ts`), both
+ * for the price shown (`GET /api/billing/region`) and for the price charged
+ * (`stripe/checkout.ts`), so the browser never chooses its own region.
  *
- * This list exists ONLY so the funnel can be segmented in analytics
- * (`regional_pricing` on `pricing_prices_loaded`); the page shows no badge. Keep
- * it in sync with the countries you actually configured overrides for in Paddle.
+ * The 13 countries were seeded from the top-of-funnel geography (Sep 2026):
+ * South & SE Asia, plus Egypt. The Maldives pays list.
  *
- * Seeded from the top-of-funnel geography (PostHog, Sep 2026): South & SE Asia,
- * plus Egypt. The Maldives was dropped (Sep 2026): upper-middle income, pays list.
+ * No imports here: both `paddle/passes.ts` and `stripe/catalog.ts` read it.
  */
-export const PPP_COUNTRIES: ReadonlySet<string> = new Set([
+
+export type PriceRegion = 'list' | 'regional' | 'in';
+
+/** Countries on the lower USD price. India has its own rupee prices. */
+const REGIONAL_COUNTRIES: ReadonlySet<string> = new Set([
   // South Asia
-  'IN', // India
   'PK', // Pakistan
   'BD', // Bangladesh
   'LK', // Sri Lanka
@@ -34,7 +35,27 @@ export const PPP_COUNTRIES: ReadonlySet<string> = new Set([
   'EG', // Egypt
 ]);
 
-/** True when this ISO 3166-1 alpha-2 country has regional pricing configured. */
-export function hasRegionalPricing(country?: string | null): boolean {
-  return !!country && PPP_COUNTRIES.has(country.toUpperCase());
+/** The price region for an ISO 3166-1 alpha-2 country. Unknown countries pay list. */
+export function priceRegionFor(country?: string | null): PriceRegion {
+  const code = country?.trim().toUpperCase();
+  if (!code) return 'list';
+  if (code === 'IN') return 'in';
+  return REGIONAL_COUNTRIES.has(code) ? 'regional' : 'list';
 }
+
+export interface RegionalStudentPrices {
+  currency: 'USD' | 'INR';
+  /** Minor units (cents, paise), tax included. */
+  month: number;
+  year: number;
+  passes: { month: number; may_june: number; oct_nov: number };
+}
+
+/**
+ * Rupees rather than converted dollars, because UPI only takes INR. After a
+ * change here run `npx tsx prisma/seedStripe.ts`, once per Stripe mode.
+ */
+export const REGIONAL_STUDENT_PRICES: Record<Exclude<PriceRegion, 'list'>, RegionalStudentPrices> = {
+  regional: { currency: 'USD', month: 99, year: 1199, passes: { month: 99, may_june: 799, oct_nov: 499 } },
+  in: { currency: 'INR', month: 9900, year: 99900, passes: { month: 9900, may_june: 69900, oct_nov: 44900 } },
+};

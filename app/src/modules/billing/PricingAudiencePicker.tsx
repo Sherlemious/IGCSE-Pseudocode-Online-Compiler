@@ -4,9 +4,12 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { GraduationCap, User } from 'lucide-react';
 import { usePostHog } from 'posthog-js/react';
+import { studentMonthlyPrice } from './paddle/passes';
+import { usePriceRegion } from './usePriceRegion';
 
 export default function PricingAudiencePicker({ paddleEnv }: { paddleEnv: string }) {
   const ph = usePostHog();
+  const region = usePriceRegion();
 
   const pick = (audience: 'student' | 'teacher') => {
     ph?.capture('pricing_audience_clicked', {
@@ -28,7 +31,7 @@ export default function PricingAudiencePicker({ paddleEnv }: { paddleEnv: string
         </span>
         <span className="mt-4 text-lg font-semibold text-light-text">I&apos;m a student</span>
         <span className="mt-1 text-sm leading-relaxed text-dark-text">
-          $1.99/month, or a one-time pass for the exam series you&apos;re sitting.
+          <span className={region ? undefined : 'invisible'}>{studentMonthlyPrice(region ?? 'list')}</span>/month, or a one-time pass for the exam series you&apos;re sitting.
         </span>
       </Link>
       <Link

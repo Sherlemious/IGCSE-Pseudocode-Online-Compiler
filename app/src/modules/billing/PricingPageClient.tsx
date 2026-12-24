@@ -27,7 +27,7 @@ function studentBlurb(passes: StudentPassView[]): string {
   if (featured?.kind === 'oct_nov') {
     return 'One payment covers you until 30 November. Month-by-month is there if you only need a short stretch.';
   }
-  return '$1.99/month for the full practice and exam library. Cancel anytime.';
+  return 'The full practice and exam library, month by month. Cancel anytime.';
 }
 
 function PricingViewInner({

@@ -81,6 +81,13 @@ describe('featuredPassOffer', () => {
     });
   });
 
+  it('uses the regional amounts and the regional monthly price for the comparison', () => {
+    expect(featuredPassOffer(utc(2026, 11, 1), 'in')).toMatchObject({
+      price: '₹699', salePrice: null, was: '₹990', perMonth: '₹69.90', discountPct: 29,
+    });
+    expect(featuredPassOffer(utc(2026, 11, 1), 'regional')).toMatchObject({ price: '$7.99', was: '$9.90', discountPct: 19 });
+  });
+
   it('drops the sale price once the offer has ended', () => {
     expect(featuredPassOffer(utc(2026, 11, 1))?.salePrice).toBeNull();
     expect(featuredPassOffer(utc(2026, 11, 1))?.price).toBe('$12.99');
