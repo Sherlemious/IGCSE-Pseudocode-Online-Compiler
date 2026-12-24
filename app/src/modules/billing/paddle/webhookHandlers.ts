@@ -5,6 +5,7 @@ import { BAND_SLUGS, TIER_TO_PLAN, tierSlugForPriceId } from './plan';
 import { expiryForPurchase, isTeacherPlan, passForPriceId } from './passes';
 import { planUpdateFromPaddle, type PaddleSubscriptionLike } from './subscriptionState';
 import { isOtherSubscription, isStaleEvent } from './webhookEvents';
+import { hasActivePass } from '../activePass';
 import { captureServerEvent } from '@/modules/telemetry/serverCapture';
 import { revalidatePremiumAccess } from '@/modules/billing/entitlements';
 import { sendClaimEmail } from '@/modules/auth/accountClaim';
@@ -45,6 +46,14 @@ export async function applySubscription(data: SubscriptionData, paddle: Paddle, 
     });
     return;
   }
+  if (user.stripeSubscriptionId) {
+    logger.warn('Paddle webhook: ignored event for a user who has moved to Stripe', {
+      user_id: user.id,
+      subscription_id: data.id,
+      status: data.status,
+    });
+    return;
+  }
   // Ordering only means something within one subscription: a new purchase's
   // events may legitimately arrive after the old subscription's cancellation.
   if (user.paddleSubscriptionId === data.id && isStaleEvent(occurredAt, user.planUpdatedAt)) {
@@ -62,7 +71,7 @@ export async function applySubscription(data: SubscriptionData, paddle: Paddle, 
   const update = planUpdateFromPaddle(data, mapped);
 
   if (update.outcome === 'revoke') {
-    if (isOtherSubscription(user.paddleSubscriptionId, data.id)) {
+    if (isOtherSubscription(user.paddleSubscriptionId, data.id) || hasActivePass(user)) {
       logger.warn('Paddle webhook: ignored revoke of a subscription the user no longer uses', {
         user_id: user.id,
         subscription_id: data.id,
@@ -139,8 +148,8 @@ export async function downgrade(data: SubscriptionData, occurredAt: Date) {
   }
   // findLinkedUser falls back to the customer, which also matches a user who
   // has since moved to a new subscription: cancelling the old one mustn't
-  // take away the new plan.
-  if (isOtherSubscription(user.paddleSubscriptionId, data.id)) {
+  // take away the new plan. Nor may it end a Stripe plan or a running pass.
+  if (isOtherSubscription(user.paddleSubscriptionId, data.id) || user.stripeSubscriptionId || hasActivePass(user)) {
     logger.warn('Paddle webhook: ignored downgrade of a subscription the user no longer uses', {
       user_id: user.id,
       subscription_id: data.id,

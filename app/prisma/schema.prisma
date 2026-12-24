@@ -44,6 +44,10 @@ model User {
   // user to their Paddle records so webhook events can find them.
   paddleCustomerId     String? // ctm_…
   paddleSubscriptionId String? // sub_… (the current/last subscription)
+  // Stripe billing linkage (Dec 2026, after the Paddle seller account closed).
+  // Same role as the Paddle pair above; set by the Stripe webhook.
+  stripeCustomerId     String? // cus_…
+  stripeSubscriptionId String? // sub_… (the current/last subscription)
   planTier             String? // marketing slug: student|starter|pro|classroom|department|school|campus|student-*
   planUpdatedAt        DateTime? // last time the billing webhook changed plan
   planExpiresAt        DateTime? // session passes + subs scheduled to cancel; null = no expiry
@@ -72,6 +76,8 @@ model User {
 
   @@index([paddleCustomerId])
   @@index([paddleSubscriptionId])
+  @@index([stripeCustomerId])
+  @@index([stripeSubscriptionId])
   @@index([plan, planExpiresAt])
 }
 
@@ -611,6 +617,18 @@ model PricingTier {
 // redelivery of the same event is skipped (so a pass is never extended twice),
 // and the rows double as an audit trail of billing changes.
 model PaddleEvent {
+  id          String   @id // evt_…
+  type        String
+  occurredAt  DateTime
+  processedAt DateTime @default(now())
+
+  @@index([occurredAt])
+}
+
+// Every Stripe webhook event we've handled, keyed by Stripe's event id. Same
+// job as PaddleEvent: a redelivery is skipped, and the rows are an audit trail.
+// PricingTier.paddleEnv holds 'stripe_test' / 'stripe_live' for Stripe rows.
+model StripeEvent {
   id          String   @id // evt_…
   type        String
   occurredAt  DateTime

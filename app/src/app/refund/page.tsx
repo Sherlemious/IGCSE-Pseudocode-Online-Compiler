@@ -6,7 +6,7 @@ import { SITE_NAME, SUPPORT_EMAIL } from '@/shared/lib/seo';
 export const metadata: Metadata = {
   title: 'Refund Policy',
   description:
-    `Refund and cancellation terms for paid ${SITE_NAME} subscriptions billed through Paddle.`,
+    `Refund and cancellation terms for paid ${SITE_NAME} subscriptions and passes.`,
   alternates: {
     canonical: '/refund',
   },
@@ -33,7 +33,7 @@ const sections = [
     title: 'How to request a refund',
     points: [
       `Email ${SUPPORT_EMAIL} from the address you used at checkout.`,
-      'Include the plan name, the approximate purchase or renewal date, and your Paddle receipt or transaction ID if you have it.',
+      'Include the plan name, the approximate purchase or renewal date, and your receipt or transaction ID if you have it.',
       'We aim to reply within two business days.',
     ],
   },
@@ -53,10 +53,10 @@ const sections = [
     ],
   },
   {
-    title: 'Paddle and your rights',
+    title: 'Payments and your rights',
     points: [
-      'Payments are processed by Paddle, who is the Merchant of Record for purchases on this site.',
-      'Refunds are issued by Paddle to the original payment method and usually appear within 5–10 business days, depending on your bank or card issuer.',
+      'We sell the plans on this site, and Stripe processes the payments. Purchases made before December 2026 were sold by Paddle as Merchant of Record.',
+      'Refunds go to the original payment method and usually appear within 5–10 business days, depending on your bank or card issuer.',
       'This policy does not limit any rights you have under applicable consumer law, including UK and EU cooling-off rules where they apply.',
       'If you need to dispute a charge, contact us first. Chargebacks opened without notice may lead to the paid account being suspended while they are investigated.',
     ],
@@ -86,7 +86,7 @@ export default function RefundPolicyPage() {
           <p className="mono-label text-primary mb-3">Legal</p>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-light-text">Refund Policy</h1>
           <p className="text-sm text-dark-text mt-2">
-            Effective date: September 3, 2026. This policy explains refunds and cancellations for
+            Effective date: December 24, 2026. This policy explains refunds and cancellations for
             paid {SITE_NAME} plans.
           </p>
 

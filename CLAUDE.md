@@ -25,7 +25,7 @@ Modular monolith. `src/app/` is a thin routing layer (pages + API route handlers
 - **Route** (`app/api/**/route.ts`): `export const POST = route(async (req, { params }: RouteContext<'/api/...'>) => …)` — run a guard, parse input, call a service, return data. Never build error responses by hand.
 - **HTTP** (`shared/http/`): `route()` turns a returned value into 200 JSON, an `HttpError` (`badRequest`, `notFound`, `tooManyRequests`, …) into `{ error, code? }` with its status, and anything else into a logged generic 500. `input.ts` reads JSON and caps/validates fields; `rateLimit.ts` has `enforceRateLimit` (throws 429 with `Retry-After`).
 - **Auth** (`modules/auth/guards.ts`): `requireUser()`, `optionalUser()`, `requireAdmin()`. Auth is checked in each handler, not in `proxy.ts` (Next's guidance, and no extra function call per request on Vercel).
-- **Service** (`modules/<domain>/service.ts`, `exams/definitions.ts`, `exams/attempts.ts`, `auth/signup.ts`, `billing/paddle/webhookHandlers.ts`): business rules — ownership, plan limits, premium gating — throwing `HttpError` subclasses (`ClassRequestError`, `ExamRequestError`).
+- **Service** (`modules/<domain>/service.ts`, `exams/definitions.ts`, `exams/attempts.ts`, `auth/signup.ts`, `billing/stripe/checkout.ts`, `billing/stripe/webhookHandlers.ts`): business rules — ownership, plan limits, premium gating — throwing `HttpError` subclasses (`ClassRequestError`, `ExamRequestError`).
 - **Repository** (`modules/<domain>/repo.ts`, `auth/userRepo.ts`, `theme/repo.ts`, `compiler/playgroundRepo.ts`): Prisma only. Functions used inside a transaction take `db: Db` (the client or a `tx`), so services own the transaction and row locks.
 - CI runs `next typegen` before `tsc` so `RouteContext` resolves. Pages under `app/` still query Prisma directly; move them to repos when you touch them.
 
@@ -40,7 +40,7 @@ Modular monolith. `src/app/` is a thin routing layer (pages + API route handlers
 | `modules/interpreter` | Grammar, generated parser, runtime, `useInterpreter` |
 | `modules/compiler` | Playground UI + shared editor kit (`editor.ts`) |
 | `modules/flowchart` | Flowchart builder (`/flowchart`), node shapes (shared with the playground's read-only view), `useFlowchartRun`, `FlowchartDiagram` |
-| `modules/billing` | Paddle, plans, entitlements, pricing page |
+| `modules/billing` | Stripe checkout/webhook, plans, entitlements, pricing page (`paddle/` = legacy provider + shared plan and pass definitions) |
 | `modules/practice` | Practice UI + autograder |
 | `modules/questions` | Teacher-authored autograded questions (`/questions`) — paid to create or edit; owned rows stay out of the catalog |
 | `modules/learn` | Paper 2 Path (`/learn`) — sequenced levels, player, local progress |
@@ -73,7 +73,7 @@ Dependency rules (enforced by ESLint):
 | `app/src/modules/interpreter/converters/flowchartDoc.ts` | `FlowchartDoc` format, validation, templates (blank boxes) |
 | `app/src/modules/practice/autograder.ts` | Test-case grading |
 | `app/src/modules/auth/auth.ts` | NextAuth config |
-| `app/src/modules/billing/` | Pricing, Paddle, entitlements |
+| `app/src/modules/billing/` | Pricing, Stripe, entitlements |
 | `app/src/modules/learn/` | Paper 2 Path curriculum, player, progress |
 | `app/prisma/schema.prisma` | Database schema |
 | `app/src/shared/brand/` | Mark, palette, OG card, logo — never restyle the editor with these |
@@ -202,6 +202,7 @@ The autograder returns `error.hint` (same text as the Run button) and `error.cat
 - `Example` — built-in code examples (also seeded in `data/examples.ts`)
 - `ExamAnswer.teacherFeedback` / `feedbackAt` / `feedbackById` / `feedbackSeenAt` — written teacher feedback on an assignment answer. Only the owner of the class the attempt's assignment belongs to writes it (`PUT /api/classes/[classId]/answers/[answerId]/feedback`, `classes/feedback.ts`, 5,000 chars, empty clears; any plan, with the plan check kept in `assertFeedbackAllowed`). The student sees it on `/exam/[id]/results`; `feedbackSeenAt` older than `feedbackAt` shows "New feedback" on their class page. `feedbackById` is a plain id, no relation. **Additive — `npx prisma db push` before deploy.**
 - `Question.answerFormat` / `Question.flowchart` / `Progress.lastFlowchart` — flowchart questions (see Flowcharts). `lastCode` keeps the pseudocode a flowchart answer became
+- `StripeEvent` — same job as `PaddleEvent` for Stripe. `User.stripeSubscriptionId` is set only while a subscription exists (cleared when it ends), so it answers "is there something to manage in the portal?"
 - `PaddleEvent` — every handled Paddle webhook, keyed by event id (`billing/paddle/webhookEvents.ts`). A redelivery is skipped; a failed handler releases its claim so Paddle's retry runs. `User.planUpdatedAt` holds the event's `occurred_at`, so an older event for the current subscription is ignored, and a revoke/cancel of any other (replaced) subscription never downgrades the user
 - `User.examSitting` / `examSittingAt` — which sitting a student is preparing for (`oct_nov_2026` \| `feb_mar_2027` \| `may_jun_2027` \| `later`, list in `onboarding/sittings.ts`). Set from the corner card (`SittingCard`, `POST /api/me/sitting`) and mirrored to the PostHog person property `exam_sitting` so reminder emails can be timed to the paper
 - `User.emailVerified` — set by the welcome-email confirm link (`auth/emailVerification.ts`, `/api/auth/verify-email`) or by linking Google. Linking Google to an account whose password was never verified clears that password (pre-registration takeover guard)
@@ -316,7 +317,18 @@ Page-side events fire via `captureEvent` (same path as `class_joined` / `assignm
 | `nudge_shown` / `nudge_clicked` (`nudge: mark_book_upgrade`) | `class_id` — free teachers on the mark book. The upgrade link is `/pricing?view=teacher&from=mark_book` |
 | `nudge_shown` (`nudge: class_limit`) | `class_count`, `student_count`, `max_classes`, `tier` — locked “create a class” card (`CreateClassForm`). The later teacher email sends only when `tier` is `free` and `student_count` ≥ 1, and says the free plan is one class and five students |
 
-### Pricing / subscription funnel (`/pricing` + Paddle checkout)
+### Stripe billing (Dec 2026)
+
+Checkout is Stripe's hosted page: the browser posts a price key to `POST /api/stripe/checkout` and is redirected. There is no Stripe code in the browser and no publishable key. Sections below that describe the Paddle overlay (`checkout_loaded` … `checkout_error`, `pricing_prices_*`, regional prices, `?code=`, `discount_code`) are history: those events no longer fire.
+
+- **Catalog** (`billing/stripe/catalog.ts`): amounts in USD cents, tax included. Prices are found by **lookup key** (`tier_small_year`, `pass_may_june`), the same in test and live, so no Stripe id is in code. `/pricing` renders from this file (no key, no DB). After changing an amount run `npx tsx prisma/seedStripe.ts` once per mode; the key decides the mode.
+- **Checkout** (`billing/stripe/checkout.ts`): Stripe Tax on, promotion codes allowed, one subscription per user (`409 ALREADY_SUBSCRIBED`). Metadata is written by our server, so the webhook trusts it. Sends `checkout_opened` / `parent_checkout_opened` with `billing_env`.
+- **Webhook** (`/api/stripe/webhook`): needs `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created` / `.updated` / `.deleted`. Subscriptions are re-read from Stripe, so event order does not matter. `incomplete` changes nothing, `past_due` keeps access, and only the subscription that granted a plan can revoke it. A running session pass is never cut short by a subscription (`billing/activePass.ts`).
+- **Legacy Paddle:** the webhook stays for older plans and ignores anyone with a Stripe subscription. Those users see normal buy buttons, so they can subscribe again.
+- `PAYMENTS_PAUSED` (`billing/paymentsPaused.ts`) also blocks the checkout route.
+- Local webhook: `stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted --forward-to localhost:3000/api/stripe/webhook`.
+
+### Pricing / subscription funnel (`/pricing`)
 
 Page-side events fire from `PricingClient`; the `checkout_*` events are bridged from Paddle.js's own `eventCallback` in `PaddleProvider`. Every event carries `paddle_env` (`sandbox`\|`production`) so test traffic is filterable. Checkout amounts (`total`, `recurring_total`) are Paddle's raw integers (lowest denomination) — analytics only.
 

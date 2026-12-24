@@ -46,7 +46,8 @@ const sections = [
     title: 'Payments and Refunds',
     content: (
       <>
-        Paid plans are billed through Paddle, who is the Merchant of Record.{' '}
+        Paid plans are sold by us, and Stripe processes the payments. Purchases made before December 2026 were sold by
+        Paddle as Merchant of Record.{' '}
         <Link href="/refund" className="text-primary hover:text-primary-hover transition-colors font-medium">
           Refunds and cancellations
         </Link>{' '}
@@ -79,7 +80,7 @@ export default function TermsPage() {
         <div className="rounded-2xl border border-border bg-surface/80 backdrop-blur-sm p-6 sm:p-8 shadow-intense">
           <p className="mono-label text-primary mb-3">Legal</p>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-light-text">Terms &amp; Conditions</h1>
-          <p className="text-sm text-dark-text mt-2">Effective date: March 21, 2026.</p>
+          <p className="text-sm text-dark-text mt-2">Effective date: December 24, 2026.</p>
 
           <div className="mt-8 space-y-6">
             {sections.map((section) => (

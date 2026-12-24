@@ -66,7 +66,7 @@ IGCSE-Pseudocode-Online-Compiler/
 │       ├── modules/
 │       │   ├── interpreter/              # Language runtime (grammar, parser, VM)
 │       │   ├── compiler/                 # Playground UI + shared editor kit
-│       │   ├── billing/                  # Pricing, Paddle, entitlements
+│       │   ├── billing/                  # Pricing, Stripe, entitlements
 │       │   ├── practice/                 # Practice UI + autograder
 │       │   ├── exams/                    # Exam take / author UI
 │       │   ├── classes/                  # Classes & assignments

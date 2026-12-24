@@ -70,6 +70,8 @@ export default async function AdminUsersPage({
         legacyCapacity: true,
         paddleCustomerId: true,
         paddleSubscriptionId: true,
+        stripeCustomerId: true,
+        stripeSubscriptionId: true,
         role: true,
         createdAt: true,
         _count: { select: { progress: true, examAttempts: true, learnProgress: true } },

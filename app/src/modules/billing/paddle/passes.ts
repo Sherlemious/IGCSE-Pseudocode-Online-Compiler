@@ -22,7 +22,8 @@ export const SESSION_DISCOUNT = 0.33;
 
 function sessionPrice(months: number): { wasUsd: number; listUsd: number; discountPct: number } {
   const wasUsd = months * MONTH_PASS_USD;
-  const listUsd = Math.round(wasUsd * (1 - SESSION_DISCOUNT));
+  // Every student price ends in .99 (docs/paddle-catalog.md).
+  const listUsd = Number((Math.round(wasUsd * (1 - SESSION_DISCOUNT)) - 0.01).toFixed(2));
   return { wasUsd, listUsd, discountPct: Math.round(SESSION_DISCOUNT * 100) };
 }
 
@@ -88,7 +89,7 @@ export interface PassDef {
   /** Marketing slug recorded on `User.planTier`. */
   tier: string;
   label: string;
-  /** USD list price before Paddle localization. */
+  /** USD price, tax included: what checkout charges. */
   listUsd: number;
   /** Undiscounted window price (months × $2), for strike-through copy. */
   wasUsd: number;
@@ -99,7 +100,7 @@ export const MONTH_PASS: PassDef = {
   kind: 'month',
   tier: 'student-month',
   label: '1-month pass',
-  listUsd: MONTH_PASS_USD,
+  listUsd: 1.99,
   wasUsd: MONTH_PASS_USD,
   discountPct: 0,
 };

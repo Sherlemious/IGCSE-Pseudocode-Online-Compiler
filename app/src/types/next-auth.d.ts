@@ -17,6 +17,8 @@ declare module 'next-auth' {
       roleChosen?: boolean;
       hasPaddleCustomer?: boolean;
       hasPaddleSubscription?: boolean;
+      /** Has a running Stripe subscription (cleared when it ends), so there is something to manage in the portal. */
+      hasStripeSubscription?: boolean;
       /** The email is proven (verified, or an OAuth-only account); gates ADMIN_EMAILS. */
       emailTrusted?: boolean;
     };
@@ -45,6 +47,7 @@ declare module 'next-auth/jwt' {
     awaitingPaymentUntil?: number;
     hasPaddleCustomer?: boolean;
     hasPaddleSubscription?: boolean;
+    hasStripeSubscription?: boolean;
     emailTrusted?: boolean;
   }
 }

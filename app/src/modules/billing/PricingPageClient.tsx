@@ -10,7 +10,6 @@ import AuthSheet from '@/modules/auth/AuthSheet';
 import { SITE_NAME, SUPPORT_EMAIL } from '@/shared/lib/seo';
 import { studentCheckoutSlug } from './paddle/passes';
 import { planBadge } from './planDisplay';
-import PaddleProvider from './PaddleProvider';
 import PricingAudiencePicker, { PricingSwitchLink } from './PricingAudiencePicker';
 import PricingClient, {
   type PricingTierView,
@@ -48,23 +47,21 @@ function PricingViewInner({
   const ph = usePostHog();
 
   // `?checkout=<slug>` opens that plan's checkout, but only once signed in:
-  // without an account the purchase can only be matched by the email typed into
-  // Paddle, which often isn't the account email. The Learn paywall links here
+  // without an account the purchase can only be matched by the email typed at
+  // checkout, which often isn't the account email. The Learn paywall links here
   // with the featured session pass; a signed-out click on any buy button sets it too.
   // Either way, sign them in first, in place, then checkout opens.
   const checkoutFrom = searchParams.get('from');
   const checkoutSlug = searchParams.get('checkout');
-  const rawCode = searchParams.get('code');
-  const personalCode = rawCode && /^[a-zA-Z0-9]{1,32}$/.test(rawCode) ? rawCode : null;
   const checkoutForTeacher =Boolean(checkoutSlug && teacherTiers.some((t) => t.slug === checkoutSlug));
-  // "Pay without an account": Paddle opens straight away and the webhook puts
+  // "Pay without an account": Stripe Checkout opens straight away and the webhook puts
   // the plan on the account for the email paid with (made if missing). Since
   // sign-in-first shipped, most signed-out buyers closed the sign-in sheet.
   const [guestCheckout, setGuestCheckout] = useState(false);
   // `&email=` on a buy link in our own emails (PostHog fills it per recipient).
   // People read those emails on their phone, where they aren't signed in, and
   // the sign-in sheet lost all of them (Nov 2026 sale: 66 shown, 0 bought). With
-  // the email in the link, Paddle opens straight away with it filled in, and the
+  // the email in the link, Stripe opens straight away with it filled in, and the
   // webhook puts the plan on the account with that email. A forged link can only
   // pay for someone else's plan, so the email needs no signature. Read once and
   // then dropped from the URL, so it doesn't sit in pageview URLs.
@@ -148,8 +145,12 @@ function PricingViewInner({
         planExpiresAt: session?.user?.planExpiresAt ? new Date(session.user.planExpiresAt) : null,
       }).label
     : null;
-  const canManageBilling = Boolean(
-    session?.user?.hasPaddleSubscription ?? session?.user?.hasPaddleCustomer,
+  // Only a Stripe subscription can be managed: a pass has nothing to change.
+  const canManageBilling = Boolean(session?.user?.hasStripeSubscription);
+  // A plan bought through the old provider can't be changed or renewed there,
+  // so its owner gets the normal buy buttons, including for the same plan.
+  const onOldProvider = Boolean(
+    session?.user?.hasPaddleSubscription && !canManageBilling && currentTier && !currentTier.startsWith('student-'),
   );
 
   const switchTo =
@@ -334,7 +335,7 @@ function PricingViewInner({
             Pricing is being finalized — please check back soon.
           </div>
         ) : (
-          <PaddleProvider>
+          <>
             <PricingClient
               teacherTiers={showTeachers ? teacherTiers : []}
               studentMonthly={showPasses ? studentMonthly : null}
@@ -344,10 +345,11 @@ function PricingViewInner({
               viewerIsTeacher={viewerIsTeacher}
               customerEmail={session?.user?.email ?? undefined}
               appUserId={session?.user?.id}
-              currentTier={currentTier}
+              currentTier={onOldProvider ? null : currentTier}
               currentPlanLabel={currentPlanLabel}
               passActiveUntil={passActiveUntil}
               canManageBilling={canManageBilling}
+              onOldProvider={onOldProvider}
               paddleEnv={paddleEnv}
               autoCheckout={checkoutSlug}
               autoInterval={searchParams.get('interval')}
@@ -355,13 +357,12 @@ function PricingViewInner({
               onSignInToCheckout={signInToCheckout}
               guestCheckout={(guestCheckout || emailLinkCheckout) && !session}
               prefillEmail={emailLinkCheckout ? linkEmail : null}
-              discountCode={personalCode}
             />
-          </PaddleProvider>
+          </>
         )}
 
         <p className="mt-8 text-center text-sm text-dark-text">
-          Payments are processed by Paddle. See the{' '}
+          Payments are processed by Stripe. See the{' '}
           <Link href="/refund" className="text-primary hover:text-primary-hover transition-colors font-medium">
             Refund Policy
           </Link>{' '}

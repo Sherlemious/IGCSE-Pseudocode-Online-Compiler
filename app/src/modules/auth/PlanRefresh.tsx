@@ -65,7 +65,7 @@ export default function PlanRefresh() {
     const onCheckout = () => poll();
     window.addEventListener(CHECKOUT_COMPLETED_EVENT, onCheckout);
     const params = new URLSearchParams(window.location.search);
-    if (window.location.pathname === '/welcome' || params.has('_ptxn')) poll();
+    if (window.location.pathname === '/welcome' || params.has('_ptxn') || params.has('session_id')) poll();
 
     return () => {
       cancelled = true;

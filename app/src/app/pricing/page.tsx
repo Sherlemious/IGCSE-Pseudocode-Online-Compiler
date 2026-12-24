@@ -1,37 +1,14 @@
 import type { Metadata } from 'next';
-import { unstable_cache } from 'next/cache';
-import { prisma } from '@/shared/db';
-import { getPaddleEnv } from '@/modules/billing/paddle/env';
+import { passPriceKey, tierPriceKey, TIER_PRICES_USD_CENTS } from '@/modules/billing/stripe/catalog';
 import { SHARE_IMAGE, SITE_URL } from '@/shared/lib/seo';
 import PricingPageClient from '@/modules/billing/PricingPageClient';
 import { type PricingTierView, type StudentMonthlyView, type StudentPassView } from '@/modules/billing/PricingClient';
-import { displayTier, TIER_COPY } from '@/modules/billing/tierCopy';
+import { TIER_COPY } from '@/modules/billing/tierCopy';
 import {
   expiryForPurchase,
   featuredPassKind,
-  MONTH_PASS_USD,
-  priceIdForPass,
   visiblePasses,
 } from '@/modules/billing/paddle/passes';
-
-const getPricingTiers = unstable_cache(
-  (env: string) =>
-    prisma.pricingTier.findMany({
-      where: { paddleEnv: env, active: true },
-      orderBy: { sortOrder: 'asc' },
-      select: {
-        slug: true,
-        name: true,
-        description: true,
-        features: true,
-        monthPriceId: true,
-        yearPriceId: true,
-        contactOnly: true,
-      },
-    }),
-  ['pricing-tiers', 'student-2usd'],
-  { revalidate: 86400, tags: ['pricing-tiers'] },
-);
 
 export const metadata: Metadata = {
   title: 'Pricing',
@@ -49,28 +26,6 @@ export const metadata: Metadata = {
 };
 
 export const revalidate = 86400;
-
-const STUDENT_SLUGS = new Set(['student', 'student-month', 'student-may-june', 'student-oct-nov']);
-
-const UPCOMING_BANDS: Array<{
-  slug: string;
-  listUsdMonth: number;
-  listUsdYear: number;
-}> = [
-  { slug: 'department', listUsdMonth: 39, listUsdYear: 390 },
-  { slug: 'school', listUsdMonth: 89, listUsdYear: 890 },
-];
-
-// USD list prices (docs/paddle-catalog.md), shown when Paddle can't quote a
-// local price, e.g. while payments are paused.
-const TEACHER_LIST_USD: Record<string, { listUsdMonth: number; listUsdYear: number }> = {
-  small: { listUsdMonth: 4, listUsdYear: 40 },
-  starter: { listUsdMonth: 7.5, listUsdYear: 75 },
-  pro: { listUsdMonth: 12, listUsdYear: 120 },
-  classroom: { listUsdMonth: 12, listUsdYear: 120 },
-  department: { listUsdMonth: 39, listUsdYear: 390 },
-  school: { listUsdMonth: 89, listUsdYear: 890 },
-};
 
 function passDescription(kind: string): { description: string; features: string[] } {
   if (kind === 'may_june') {
@@ -109,58 +64,26 @@ function passDescription(kind: string): { description: string; features: string[
   };
 }
 
-function mergeTeacherTiers(
-  rows: Array<{
-    slug: string;
-    name: string;
-    description: string;
-    features: string[];
-    monthPriceId: string;
-    yearPriceId: string;
-    contactOnly: boolean;
-  }>,
-): PricingTierView[] {
-  const teacherRows = rows.filter((t) => !STUDENT_SLUGS.has(t.slug));
-  const views: PricingTierView[] = teacherRows.map((t) => {
-    const copy = displayTier(t);
-    return {
-      slug: t.slug,
-      name: copy.name,
-      description: copy.description,
-      features: copy.features,
-      monthPriceId: t.monthPriceId,
-      yearPriceId: t.yearPriceId,
-      contactOnly: t.contactOnly,
-      ...TEACHER_LIST_USD[t.slug],
-    };
-  });
-  const have = new Set(views.map((t) => t.slug));
-  const extras: PricingTierView[] = [];
-  for (const band of UPCOMING_BANDS) {
-    if (have.has(band.slug)) continue;
-    const copy = TIER_COPY[band.slug];
-    extras.push({
-      slug: band.slug,
-      name: copy.name,
-      description: copy.description,
-      features: copy.features,
-      monthPriceId: '',
-      yearPriceId: '',
-      contactOnly: false,
-      listUsdMonth: band.listUsdMonth,
-      listUsdYear: band.listUsdYear,
-    });
-  }
-  const anchor = views.findIndex((t) => t.slug === 'pro' || t.slug === 'classroom');
-  if (anchor >= 0) views.splice(anchor + 1, 0, ...extras);
-  else views.push(...extras);
-  return views;
+const TEACHER_SLUGS = ['small', 'starter', 'pro', 'department', 'school'] as const;
+
+/** Amounts and price keys come from the Stripe catalog in code, so this page needs no key and no database. */
+function teacherTierViews(): PricingTierView[] {
+  const paid = TEACHER_SLUGS.map((slug) => ({
+    slug,
+    ...TIER_COPY[slug],
+    monthPriceId: tierPriceKey(slug, 'month'),
+    yearPriceId: tierPriceKey(slug, 'year'),
+    contactOnly: false,
+    listUsdMonth: TIER_PRICES_USD_CENTS[slug].month / 100,
+    listUsdYear: TIER_PRICES_USD_CENTS[slug].year / 100,
+  }));
+  return [...paid, { slug: 'advanced', ...TIER_COPY.advanced, monthPriceId: '', yearPriceId: '', contactOnly: true }];
 }
 
-export default async function PricingPage() {
-  const paddleEnv = getPaddleEnv();
+export default function PricingPage() {
+  // Analytics label only. The real mode follows the server's Stripe key.
+  const billingEnv = process.env.NODE_ENV === 'production' ? 'stripe_live' : 'stripe_test';
   const now = new Date();
-  const tiers = await getPricingTiers(paddleEnv);
 
   const featuredKind = featuredPassKind(now);
 
@@ -174,7 +97,7 @@ export default async function PricingPage() {
         name: pass.label,
         description: copy.description,
         features: copy.features,
-        priceId: priceIdForPass(pass, paddleEnv),
+        priceId: passPriceKey(pass.kind),
         listUsd: pass.listUsd,
         wasUsd: pass.wasUsd,
         discountPct: pass.discountPct,
@@ -183,23 +106,22 @@ export default async function PricingPage() {
       };
     });
 
-  const studentRow = tiers.find((t) => t.slug === 'student');
   const studentCopy = TIER_COPY.student;
   const studentMonthly: StudentMonthlyView | null = {
     slug: 'student',
     name: studentCopy.name,
     description: studentCopy.description,
     features: studentCopy.features,
-    monthPriceId: studentRow?.monthPriceId ?? '',
-    listUsdMonth: MONTH_PASS_USD,
+    monthPriceId: tierPriceKey('student', 'month'),
+    listUsdMonth: TIER_PRICES_USD_CENTS.student.month / 100,
   };
 
   return (
     <PricingPageClient
-      teacherTiers={mergeTeacherTiers(tiers)}
+      teacherTiers={teacherTierViews()}
       studentMonthly={studentMonthly}
       studentPasses={studentPasses}
-      paddleEnv={paddleEnv}
+      paddleEnv={billingEnv}
     />
   );
 }

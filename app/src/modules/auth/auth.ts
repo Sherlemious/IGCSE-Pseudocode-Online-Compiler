@@ -139,6 +139,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             legacyCapacity: true,
             planExpiresAt: true,
             paddleCustomerId: true,
+            stripeSubscriptionId: true,
             paddleSubscriptionId: true,
             emailVerified: true,
             password: true,
@@ -154,6 +155,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.ownsClass = fresh._count.taughtClasses > 0;
         token.hasPaddleCustomer = Boolean(fresh.paddleCustomerId);
         token.hasPaddleSubscription = Boolean(fresh.paddleSubscriptionId);
+        token.hasStripeSubscription = Boolean(fresh.stripeSubscriptionId);
         // A password account proves its address through the welcome-email link;
         // an OAuth-only account (no password) got its address from Google.
         token.emailTrusted = Boolean(fresh.emailVerified) || !fresh.password;
@@ -241,6 +243,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       session.user.hasPaddleCustomer = Boolean(token.hasPaddleCustomer);
       session.user.hasPaddleSubscription =
         typeof token.hasPaddleSubscription === 'boolean' ? token.hasPaddleSubscription : undefined;
+      session.user.hasStripeSubscription = Boolean(token.hasStripeSubscription);
       session.user.emailTrusted = Boolean(token.emailTrusted);
       if (isAdmin(session.user.email, session.user.role, session.user.emailTrusted)) {
         session.user.plan = 'PRO';

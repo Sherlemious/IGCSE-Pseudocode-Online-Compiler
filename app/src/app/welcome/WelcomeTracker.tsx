@@ -5,8 +5,8 @@ import { usePostHog } from 'posthog-js/react';
 
 /**
  * Fires the post-checkout landing event once. Rendered on `/welcome`, which
- * Paddle redirects to on a successful checkout (with a `_ptxn` transaction
- * param). Renders nothing.
+ * Stripe redirects to on a successful checkout (`session_id`; older Paddle
+ * checkouts carried `_ptxn`). Renders nothing.
  */
 export default function WelcomeTracker() {
   const ph = usePostHog();
@@ -15,10 +15,8 @@ export default function WelcomeTracker() {
   useEffect(() => {
     if (!ph || firedRef.current) return;
     firedRef.current = true;
-    const transaction =
-      typeof window !== 'undefined'
-        ? new URLSearchParams(window.location.search).get('_ptxn')
-        : null;
+    const query = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const transaction = query?.get('session_id') ?? query?.get('_ptxn') ?? null;
     ph.capture('checkout_success_viewed', { transaction: transaction ?? null });
   }, [ph]);
 

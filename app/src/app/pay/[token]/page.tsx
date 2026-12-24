@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import { LogoBadge } from '@/shared/brand';
 import { verifyPayForToken } from '@/modules/billing/parentPay';
 import { findPayForStudent } from '@/modules/billing/repo';
-import { getPaddleEnv } from '@/modules/billing/paddle/env';
-import { earlyBirdFor, featuredPass, featuredPassOffer, priceIdForPass } from '@/modules/billing/paddle/passes';
+import { earlyBirdFor, featuredPass, featuredPassOffer } from '@/modules/billing/paddle/passes';
+import { passPriceKey } from '@/modules/billing/stripe/catalog';
 import ParentPayClient from '@/modules/billing/ParentPayClient';
 
 export const metadata: Metadata = {
@@ -76,7 +76,7 @@ export default async function ParentPayPage({ params, searchParams }: Props) {
         studentName={name}
         offer={offer}
         passLabel={pass.label}
-        priceId={priceIdForPass(pass, getPaddleEnv())}
+        priceId={passPriceKey(pass.kind)}
         discountCode={earlyBirdFor(pass.kind)?.code ?? null}
       />
     );

@@ -21,6 +21,8 @@ export interface UserRow {
   legacyCapacity: boolean;
   paddleCustomerId: string | null;
   paddleSubscriptionId: string | null;
+  stripeCustomerId: string | null;
+  stripeSubscriptionId: string | null;
   role: string;
   createdAt: Date;
   _count: { progress: number; examAttempts: number; learnProgress: number };
@@ -284,6 +286,8 @@ export default function UserDrawer({
               label="Plan updated"
               value={shown.planUpdatedAt ? formatAdminDate(shown.planUpdatedAt) : '—'}
             />
+            <CopyValue label="Stripe customer" value={shown.stripeCustomerId} mono />
+            <CopyValue label="Stripe subscription" value={shown.stripeSubscriptionId} mono />
             <CopyValue label="Paddle customer" value={shown.paddleCustomerId} mono />
             <CopyValue label="Paddle subscription" value={shown.paddleSubscriptionId} mono />
           </div>

@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { usePostHog } from 'posthog-js/react';
-import PaddleProvider, { usePaddle } from './PaddleProvider';
 import PassMarkSample from './PassMarkSample';
 import { PassPriceQuote } from './PassPriceLine';
 import type { featuredPassOffer } from './paddle/passes';
@@ -25,16 +24,7 @@ interface Props {
  * token as `pay_for`, so the webhook puts the pass on the student whatever
  * email the parent pays with. No email is prefilled: the receipt is theirs.
  */
-export default function ParentPayClient(props: Props) {
-  return (
-    <PaddleProvider>
-      <ParentPay {...props} />
-    </PaddleProvider>
-  );
-}
-
-function ParentPay({ token, studentName, offer, passLabel, priceId, discountCode }: Props) {
-  const paddle = usePaddle();
+export default function ParentPayClient({ token, studentName, offer, passLabel, priceId, discountCode }: Props) {
   const ph = usePostHog();
   const viewedRef = useRef(false);
   useEffect(() => {
@@ -44,9 +34,11 @@ function ParentPay({ token, studentName, offer, passLabel, priceId, discountCode
   }, [ph, passLabel, discountCode]);
 
   const [paused, setPaused] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const who = studentName ?? 'A student';
   const pay = () => {
-    if (!priceId || (!paddle && !PAYMENTS_PAUSED)) return;
+    if (!priceId || starting) return;
     ph?.capture('parent_pay_clicked', {
       pass: passLabel,
       price_id: priceId,
@@ -57,17 +49,27 @@ function ParentPay({ token, studentName, offer, passLabel, priceId, discountCode
       setPaused(true);
       return;
     }
-    if (!paddle) return;
-    paddle.Checkout.open({
-      items: [{ priceId, quantity: 1 }],
-      ...(discountCode ? { discountCode } : {}),
-      customData: { pay_for: token },
-      settings: {
-        displayMode: 'overlay',
-        variant: 'one-page',
-        successUrl: `${window.location.origin}/pay/${encodeURIComponent(token)}?paid=1`,
-      },
-    });
+    setStarting(true);
+    setError(null);
+    fetch('/api/stripe/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ priceKey: priceId, payFor: token, from: 'parent_pay' }),
+    })
+      .then(async (res) => {
+        const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string; code?: string };
+        if (res.ok && body.url) {
+          window.location.assign(body.url);
+          return;
+        }
+        if (body.code === 'PAYMENTS_PAUSED') setPaused(true);
+        else setError(body.error || 'Could not start checkout. Please try again.');
+        setStarting(false);
+      })
+      .catch(() => {
+        setError('Could not start checkout. Please try again.');
+        setStarting(false);
+      });
   };
 
   return (
@@ -108,13 +110,18 @@ function ParentPay({ token, studentName, offer, passLabel, priceId, discountCode
       <button
         type="button"
         onClick={pay}
-        disabled={!priceId || (!paddle && !PAYMENTS_PAUSED)}
+        disabled={!priceId || starting}
         className="mt-6 w-full rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-white hover:bg-primary-hover transition-colors disabled:opacity-60"
       >
         Pay {offer.salePrice ? `${offer.salePrice} ` : ''}for {studentName ? `${studentName}'s` : 'the'} pass
       </button>
+      {error && (
+        <p className="mt-3 text-sm text-error" role="alert">
+          {error}
+        </p>
+      )}
       <p className="mt-3 text-xs text-dark-text leading-relaxed">
-        Card, PayPal or Google Pay through Paddle, our payment provider. You don&apos;t need an account. The
+        Card or a wallet such as Apple Pay or Google Pay, through Stripe, our payment provider. You don&apos;t need an account. The
         receipt goes to the email you enter at checkout.
       </p>
     </>

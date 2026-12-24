@@ -27,10 +27,11 @@ const student = (id: string, email: string) => ({
   email,
   role: 'STUDENT' as const,
   plan: 'FREE' as const,
+  planTier: null,
   planExpiresAt: null,
   planUpdatedAt: null,
   paddleSubscriptionId: null,
-  paddleCustomerId: null,
+  paddleCustomerId: null, stripeSubscriptionId: null, stripeCustomerId: null,
 });
 
 const txn = (customData: Record<string, unknown> | null): TransactionData => ({

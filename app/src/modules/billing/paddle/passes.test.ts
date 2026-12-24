@@ -71,8 +71,8 @@ describe('session pass visibility (UTC months)', () => {
 describe('featuredPassOffer', () => {
   it('prices the May/June pass with the exam date', () => {
     expect(featuredPassOffer(utc(2026, 9, 20))).toEqual({
-      price: '$13',
-      salePrice: '$9.10',
+      price: '$12.99',
+      salePrice: '$9.09',
       was: '$20',
       perMonth: '$1.30',
       until: '30 June 2027',
@@ -83,7 +83,7 @@ describe('featuredPassOffer', () => {
 
   it('drops the sale price once the offer has ended', () => {
     expect(featuredPassOffer(utc(2026, 11, 1))?.salePrice).toBeNull();
-    expect(featuredPassOffer(utc(2026, 11, 1))?.price).toBe('$13');
+    expect(featuredPassOffer(utc(2026, 11, 1))?.price).toBe('$12.99');
   });
 });
 
@@ -106,10 +106,10 @@ describe('series end dates', () => {
 
 describe('expiryForPurchase', () => {
   it('prices session passes at 33% off the $2/mo window', () => {
-    expect(month.listUsd).toBe(2);
-    expect(mayJune.listUsd).toBe(13);
+    expect(month.listUsd).toBe(1.99);
+    expect(mayJune.listUsd).toBe(12.99);
     expect(mayJune.wasUsd).toBe(20);
-    expect(octNov.listUsd).toBe(8);
+    expect(octNov.listUsd).toBe(7.99);
     expect(octNov.wasUsd).toBe(12);
   });
 

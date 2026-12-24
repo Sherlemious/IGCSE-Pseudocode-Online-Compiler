@@ -11,6 +11,7 @@ type FakeUser = {
   planUpdatedAt: Date | null;
   paddleCustomerId: string | null;
   paddleSubscriptionId: string | null;
+  stripeSubscriptionId?: string | null;
 };
 
 const { users, events, failNextUpdate, captured, customerEmail } = vi.hoisted(() => ({
@@ -140,6 +141,13 @@ describe('paddle webhook', () => {
     // An update from before the cancellation, delivered after it.
     await deliver('evt_c', 'subscription.updated', '2026-09-03T10:00:00Z', subscription('sub_1', 'active'));
     expect(users.get('u1')!.plan).toBe('FREE');
+  });
+
+  it('leaves a user alone once they have moved to Stripe', async () => {
+    addUser({ plan: 'STARTER', planTier: 'small', paddleSubscriptionId: 'sub_old', stripeSubscriptionId: 'sub_stripe' });
+    await deliver('evt_moved_1', 'subscription.canceled', '2027-01-10T00:00:00Z', subscription('sub_old', 'canceled'));
+    await deliver('evt_moved_2', 'subscription.updated', '2027-01-10T00:00:01Z', subscription('sub_old', 'past_due'));
+    expect(users.get('u1')).toMatchObject({ plan: 'STARTER', planTier: 'small' });
   });
 
   it("doesn't downgrade a user when their old subscription is cancelled", async () => {

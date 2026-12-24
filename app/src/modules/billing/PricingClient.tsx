@@ -1,13 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePostHog } from 'posthog-js/react';
-import { usePaddle } from './PaddleProvider';
-import { hasRegionalPricing } from './ppp';
 import {
   MONTH_PASS_USD,
-  amountFromPaddleTotal,
   compareToMonthly,
   earlyBirdFor,
   formatMajor,
@@ -23,7 +20,6 @@ import {
 import { TEACHER_COMPARE } from './tierCopy';
 import AskParentButton from './AskParentButton';
 import PassMarkSample from './PassMarkSample';
-import { CHECKOUT_CLOSED_EVENT, type CheckoutClosedDetail } from './PaddleProvider';
 import PaymentsPausedDialog from './PaymentsPausedDialog';
 import { PAYMENTS_PAUSED } from './paymentsPaused';
 
@@ -100,7 +96,7 @@ function formatUntil(iso: string): string {
 }
 
 function usd(n: number): string {
-  return `$${n}`;
+  return `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 }
 
 function Mark({ on }: { on: boolean }) {
@@ -194,11 +190,6 @@ function CapacityStats({ maxStudents }: { maxStudents: number }) {
   );
 }
 
-/** A real ISO country from the edge header, or null (XX unknown, T1 Tor). */
-function checkoutCountry(code: string | undefined): string | null {
-  return code && /^[A-Z]{2}$/.test(code) && code !== 'XX' && code !== 'T1' ? code : null;
-}
-
 export default function PricingClient({
   teacherTiers,
   studentMonthly,
@@ -213,6 +204,7 @@ export default function PricingClient({
   currentPlanLabel,
   passActiveUntil,
   canManageBilling,
+  onOldProvider = false,
   paddleEnv,
   autoCheckout,
   autoInterval,
@@ -220,7 +212,6 @@ export default function PricingClient({
   onSignInToCheckout,
   guestCheckout = false,
   prefillEmail = null,
-  discountCode,
 }: {
   teacherTiers: PricingTierView[];
   studentMonthly: StudentMonthlyView | null;
@@ -235,6 +226,9 @@ export default function PricingClient({
   currentPlanLabel?: string | null;
   passActiveUntil?: string | null;
   canManageBilling?: boolean;
+  /** Their plan was bought through the previous payment provider, so it has to be bought again to continue. */
+  onOldProvider?: boolean;
+  /** Billing environment (`stripe_test` / `stripe_live`), attached to analytics. Kept under its old prop name. */
   paddleEnv: string;
   /**
    * `?checkout=<slug>`: open that plan's checkout on load once signed in
@@ -246,38 +240,34 @@ export default function PricingClient({
   /** `?from=`: where the buyer came from, attached to subscribe/pass clicks. */
   checkoutSource?: string | null;
   /**
-   * Signed-out click on a buy button. Checkout never opens without an account:
-   * the plan could only be matched by the email typed into Paddle, and signed-out
-   * buyers never got past Paddle's email step anyway (0 of 6, Sept 2026).
+   * Signed-out click on a buy button. Checkout never opens without an account
+   * unless they choose "pay without an account": the plan could only be matched
+   * by the email typed at checkout, and signed-out buyers rarely got past it.
    */
   onSignInToCheckout?: (target: { slug: string; interval: Interval | 'pass' }) => void;
   /**
-   * The signed-out buyer chose "pay without an account": open Paddle straight
+   * The signed-out buyer chose "pay without an account": go to Stripe straight
    * away. The webhook puts the plan on the account for the email they pay with,
-   * creating it if needed (custom data `guest`, `intended_role`).
+   * creating it if needed (metadata `guest`, `intended_role`).
    */
   guestCheckout?: boolean;
   /**
    * Signed-out buyer from one of our emails (`&email=` on the link): fill it
-   * into Paddle so checkout opens on the payment step and the webhook matches
+   * into Stripe Checkout so it opens on the payment step and the webhook matches
    * the existing account by that email.
    */
   prefillEmail?: string | null;
-  /**
-   * `?code=`: a personal Paddle discount code (offered one to one by email).
-   * Replaces the early bird on the `autoCheckout` plan only; Paddle validates it.
-   */
-  discountCode?: string | null;
 }) {
-  const paddle = usePaddle();
   const ph = usePostHog();
   // Teacher plans open on yearly: one payment for the year.
   // `?interval=month` still honours an explicit monthly choice.
   const [interval, setInterval] = useState<Interval>(
     autoInterval === 'month' ? 'month' : autoInterval === 'year' || showTeachers ? 'year' : 'month',
   );
-  const [quotes, setQuotes] = useState<Record<string, PriceQuote>>({});
-  const [loading, setLoading] = useState(true);
+  // Prices are USD and tax-inclusive, the same in every country. Stripe may also
+  // offer the buyer's own currency at checkout; there is no quote to wait for here.
+  const quotes: Record<string, PriceQuote> = {};
+  const loading = false;
   const [error, setError] = useState<string | null>(null);
   const [seats, setSeats] = useState(LIMITS.classroom.maxStudentsTotal);
   const [sessionSlug, setSessionSlug] = useState<string | null>(null);
@@ -308,84 +298,6 @@ export default function PricingClient({
     showPasses,
   ]);
 
-  const allPriceIds = useMemo(() => {
-    const ids: string[] = [];
-    if (showTeachers) {
-      for (const t of teacherTiers) {
-        if (!t.contactOnly) {
-          if (t.monthPriceId) ids.push(t.monthPriceId);
-          if (t.yearPriceId) ids.push(t.yearPriceId);
-        }
-      }
-    }
-    if (showPasses) {
-      if (studentMonthly?.monthPriceId) ids.push(studentMonthly.monthPriceId);
-      for (const p of studentPasses) {
-        if (p.priceId) ids.push(p.priceId);
-      }
-    }
-    return ids;
-  }, [showTeachers, showPasses, teacherTiers, studentPasses, studentMonthly]);
-
-  useEffect(() => {
-    // Paused: Paddle refuses every call, so show the catalog's USD prices.
-    if (PAYMENTS_PAUSED) {
-      setLoading(false);
-      return;
-    }
-    if (!paddle) return;
-    if (allPriceIds.length === 0) {
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    paddle
-      .PricePreview({
-        items: allPriceIds.map((priceId) => ({ priceId, quantity: 1 })),
-        ...(countryCode ? { address: { countryCode } } : {}),
-      })
-      .then((preview) => {
-        if (cancelled) return;
-        const next: Record<string, PriceQuote> = {};
-        const currency = preview.data.currencyCode;
-        for (const item of preview.data.details.lineItems) {
-          next[item.price.id] = {
-            formatted: item.formattedTotals.total,
-            amount: amountFromPaddleTotal(item.totals.total, currency),
-            currency,
-          };
-        }
-        setQuotes(next);
-        setLoading(false);
-        const resolved = preview.data.address?.countryCode ?? countryCode;
-        ph?.capture('pricing_prices_loaded', {
-          paddle_env: paddleEnv,
-          country: countryCode ?? null,
-          resolved_country: preview.data.address?.countryCode ?? null,
-          regional_pricing: hasRegionalPricing(resolved),
-          price_count: allPriceIds.length,
-          priced_count: Object.keys(next).length,
-          currency: preview.data.currencyCode,
-        });
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        console.error('[paddle] PricePreview failed', err);
-        setError('Could not load prices right now. Please try again shortly.');
-        setLoading(false);
-        ph?.capture('pricing_prices_error', {
-          paddle_env: paddleEnv,
-          country: countryCode ?? null,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [paddle, allPriceIds, countryCode, ph, paddleEnv]);
-
   const [pausedPlan, setPausedPlan] = useState<string | null>(null);
   const planLabel = (slug: string, interval: Interval | 'pass') => {
     const pass = studentPasses.find((p) => p.slug === slug);
@@ -395,16 +307,14 @@ export default function PricingClient({
     return `${tier?.name ?? slug} (${interval === 'year' ? 'yearly' : 'monthly'})`;
   };
 
+  const [starting, setStarting] = useState(false);
   const openCheckout = (opts: {
     slug: string;
     priceId: string;
     interval: Interval | 'pass';
     auto?: boolean;
   }) => {
-    if (!opts.priceId || (!paddle && !PAYMENTS_PAUSED)) return;
-    const passKind = studentPasses.find((p) => p.slug === opts.slug)?.kind;
-    const earlyBird = passKind ? earlyBirdFor(passKind) : null;
-    const code = (opts.slug === autoCheckout ? discountCode : null) ?? earlyBird?.code ?? null;
+    if (!opts.priceId || starting) return;
     ph?.capture(opts.interval === 'pass' ? 'pass_clicked' : 'subscribe_clicked', {
       tier: opts.slug,
       interval: opts.interval,
@@ -414,7 +324,6 @@ export default function PricingClient({
       source: checkoutSource ?? 'pricing',
       auto_opened: Boolean(opts.auto),
       signed_in: Boolean(appUserId),
-      discount_code: code,
       email_link: Boolean(!appUserId && prefillEmail),
       payments_paused: PAYMENTS_PAUSED,
     });
@@ -422,40 +331,48 @@ export default function PricingClient({
       setPausedPlan(planLabel(opts.slug, opts.interval));
       return;
     }
-    if (!paddle) return;
     if (!appUserId && onSignInToCheckout && !guestCheckout) {
       onSignInToCheckout({ slug: opts.slug, interval: opts.interval });
       return;
     }
     const checkoutEmail = customerEmail ?? (appUserId ? undefined : prefillEmail ?? undefined);
-    paddle.Checkout.open({
-      items: [{ priceId: opts.priceId, quantity: 1 }],
-      ...(code ? { discountCode: code } : {}),
-      // Email plus the visitor's country (from the edge), so Paddle's one-page
-      // checkout opens on the payment step instead of asking for both again.
-      // Paddle only accepts an address next to an email or customer id.
-      ...(checkoutEmail
-        ? {
-            customer: {
-              email: checkoutEmail,
-              ...(checkoutCountry(countryCode) ? { address: { countryCode: checkoutCountry(countryCode)! } } : {}),
-            },
-          }
-        : {}),
-      ...(appUserId
-        ? { customData: { app_user_id: appUserId } }
-        : {
-            customData: {
-              guest: true,
-              intended_role: studentPasses.some((p) => p.slug === opts.slug) || opts.slug === studentMonthly?.slug ? 'STUDENT' : 'TEACHER',
-            },
-          }),
-      settings: {
-        displayMode: 'overlay',
-        variant: 'one-page',
-        successUrl: `${window.location.origin}/welcome${appUserId ? '' : checkoutEmail ? '?guest=1&linked=1' : '?guest=1'}`,
-      },
-    });
+    setStarting(true);
+    setError(null);
+    fetch('/api/stripe/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        // The catalog lookup key (`tier_small_year`, `pass_may_june`), stored where Paddle ids used to be.
+        priceKey: opts.priceId,
+        from: checkoutSource ?? 'pricing',
+        ...(appUserId
+          ? {}
+          : {
+              guestRole:
+                studentPasses.some((p) => p.slug === opts.slug) || opts.slug === studentMonthly?.slug
+                  ? 'STUDENT'
+                  : 'TEACHER',
+              ...(checkoutEmail ? { email: checkoutEmail } : {}),
+            }),
+      }),
+    })
+      .then(async (res) => {
+        const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string; code?: string };
+        if (res.ok && body.url) {
+          window.location.assign(body.url);
+          return;
+        }
+        if (body.code === 'PAYMENTS_PAUSED') {
+          setPausedPlan(planLabel(opts.slug, opts.interval));
+        } else {
+          setError(body.error || 'Could not start checkout. Please try again.');
+        }
+        setStarting(false);
+      })
+      .catch(() => {
+        setError('Could not start checkout. Please try again.');
+        setStarting(false);
+      });
   };
 
   // A student who closes checkout without paying. Most who leave never pick a
@@ -463,17 +380,13 @@ export default function PricingClient({
   // (checkout survey, Nov 2026), so offer the parent link right then.
   const [leftCheckout, setLeftCheckout] = useState(false);
   const leftCheckoutShownRef = useRef(false);
+  // Stripe sends a buyer who backs out to /pricing?payment=cancelled.
   useEffect(() => {
-    if (!showPasses || !appUserId || viewerIsTeacher) return;
-    const onClosed = (e: Event) => {
-      const detail = (e as CustomEvent<CheckoutClosedDetail>).detail;
-      if (detail?.completed || leftCheckoutShownRef.current) return;
-      leftCheckoutShownRef.current = true;
-      setLeftCheckout(true);
-      ph?.capture('nudge_shown', { nudge: 'ask_parent_after_close', surface: 'pricing', price_id: detail?.priceId ?? null });
-    };
-    window.addEventListener(CHECKOUT_CLOSED_EVENT, onClosed);
-    return () => window.removeEventListener(CHECKOUT_CLOSED_EVENT, onClosed);
+    if (!showPasses || !appUserId || viewerIsTeacher || leftCheckoutShownRef.current) return;
+    if (new URLSearchParams(window.location.search).get('payment') !== 'cancelled') return;
+    leftCheckoutShownRef.current = true;
+    setLeftCheckout(true);
+    ph?.capture('nudge_shown', { nudge: 'ask_parent_after_close', surface: 'pricing', price_id: null });
   }, [showPasses, appUserId, viewerIsTeacher, ph]);
 
   // `?checkout=<slug>` hand-off (Learn paywall, or a signed-out click that went
@@ -483,7 +396,7 @@ export default function PricingClient({
   useEffect(() => {
     if (autoOpenedRef.current || !autoCheckout) return;
     if (currentTier) return;
-    if (!PAYMENTS_PAUSED && (!paddle || (!appUserId && !guestCheckout))) return;
+    if (!PAYMENTS_PAUSED && !appUserId && !guestCheckout) return;
     const teacherTier = teacherTiers.find((t) => t.slug === autoCheckout && !t.contactOnly);
     const pass = studentPasses.find((p) => p.slug === autoCheckout);
     let target: { slug: string; priceId: string; interval: Interval | 'pass' } | null = null;
@@ -561,12 +474,12 @@ export default function PricingClient({
       earlyBird && passQuote?.amount != null && passQuote.currency
         ? formatMajor(passQuote.amount * (1 - earlyBird.percent / 100), passQuote.currency)
         : null;
-    // Shown before Paddle answers, so the card does not lead with the $13 list price.
+    // Shown at once, so the card does not lead with the $13 list price.
     const catalogSale = earlyBird
       ? formatMajor(Number((pass.listUsd * (1 - earlyBird.percent / 100)).toFixed(2)), 'USD')
       : null;
     const chargePrice = earlyPrice ?? catalogSale;
-    const canBuy = (PAYMENTS_PAUSED || Boolean(paddle)) && Boolean(pass.priceId) && !viewerIsTeacher && !isCurrent;
+    const canBuy = Boolean(pass.priceId) && !viewerIsTeacher && !isCurrent;
     const price = (
       <>
         {loading && pass.priceId && total === undefined && !chargePrice ? (
@@ -701,14 +614,14 @@ export default function PricingClient({
     if (canManageBilling && !PAYMENTS_PAUSED) {
       return (
         <a
-          href="/api/paddle/portal"
+          href="/api/stripe/portal"
           className="mt-6 block w-full rounded-lg border border-primary/40 px-4 py-2.5 text-center text-sm font-semibold text-primary transition-colors hover:bg-primary/10"
         >
           Change plan
         </a>
       );
     }
-    if (priceId && (paddle || PAYMENTS_PAUSED)) {
+    if (priceId) {
       return (
         <button
           type="button"
@@ -776,10 +689,11 @@ export default function PricingClient({
             You&apos;re on{' '}
             <span className="font-semibold text-primary">{currentPlanLabel}</span>
             {passActiveUntil ? <> until {formatUntil(passActiveUntil)}.</> : '.'}
+            {onOldProvider && !PAYMENTS_PAUSED && <> We changed payment provider, so subscribe again below to keep it.</>}
           </span>
           {canManageBilling && !PAYMENTS_PAUSED && (
             <a
-              href="/api/paddle/portal"
+              href="/api/stripe/portal"
               className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:text-primary-hover transition-colors"
             >
               Manage subscription →
@@ -896,14 +810,14 @@ export default function PricingClient({
               const priceId = studentMonthly.monthPriceId;
               const total = priceId ? quotes[priceId]?.formatted : undefined;
               const isCurrent = currentTier === 'student';
-              const canBuy = (PAYMENTS_PAUSED || Boolean(paddle)) && Boolean(priceId) && !viewerIsTeacher && !isCurrent;
+              const canBuy = Boolean(priceId) && !viewerIsTeacher && !isCurrent;
               const priceLabel = loading && priceId && total === undefined
                 ? null
                 : `${total ?? usd(studentMonthly.listUsdMonth)}/mo`;
               const monthlyButton = isCurrent ? (
                 canManageBilling && !PAYMENTS_PAUSED ? (
                   <a
-                    href="/api/paddle/portal"
+                    href="/api/stripe/portal"
                     className="shrink-0 rounded-lg border border-primary/40 px-3 py-2 text-center text-sm font-semibold text-primary transition-colors hover:bg-primary/10"
                   >
                     Manage subscription

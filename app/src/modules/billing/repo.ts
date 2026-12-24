@@ -9,9 +9,12 @@ const BILLING_USER_SELECT = {
   role: true,
   plan: true,
   planExpiresAt: true,
+  planTier: true,
   planUpdatedAt: true,
   paddleSubscriptionId: true,
   paddleCustomerId: true,
+  stripeSubscriptionId: true,
+  stripeCustomerId: true,
 } as const;
 
 export type BillingUser = NonNullable<Awaited<ReturnType<typeof findBillingUserById>>>;
@@ -26,6 +29,14 @@ export function findBillingUserByEmail(email: string) {
 
 export function findBillingUserByCustomer(paddleCustomerId: string) {
   return prisma.user.findFirst({ where: { paddleCustomerId }, select: BILLING_USER_SELECT });
+}
+
+export function findBillingUserByStripeCustomer(stripeCustomerId: string) {
+  return prisma.user.findFirst({ where: { stripeCustomerId }, select: BILLING_USER_SELECT });
+}
+
+export function findBillingUserByStripeSubscription(stripeSubscriptionId: string) {
+  return prisma.user.findFirst({ where: { stripeSubscriptionId }, select: BILLING_USER_SELECT });
 }
 
 export function findBillingUserBySubscription(paddleSubscriptionId: string) {
@@ -68,6 +79,28 @@ export function findPayForStudent(userId: string) {
   });
 }
 
+export function findStripeIds(userId: string) {
+  return prisma.user.findUnique({
+    where: { id: userId },
+    select: { stripeCustomerId: true, stripeSubscriptionId: true },
+  });
+}
+
+export function linkStripeIds(userId: string, ids: { subscriptionId?: string; customerId?: string }) {
+  return prisma.user.update({
+    where: { id: userId },
+    data: {
+      stripeSubscriptionId: ids.subscriptionId || undefined,
+      stripeCustomerId: ids.customerId || undefined,
+    },
+  });
+}
+
+/** The subscription ended, but the user's current plan came from something else. */
+export function clearStripeSubscription(userId: string) {
+  return prisma.user.update({ where: { id: userId }, data: { stripeSubscriptionId: null } });
+}
+
 export function findPaddleIds(userId: string) {
   return prisma.user.findUnique({
     where: { id: userId },
@@ -85,6 +118,9 @@ export function setPlan(
     planExpiresAt?: Date | null;
     subscriptionId?: string | null;
     customerId?: string | null;
+    /** Stripe linkage, written by the Stripe webhook. A null subscription clears it (it ended). */
+    stripeSubscriptionId?: string | null;
+    stripeCustomerId?: string | null;
     legacyCapacity?: boolean;
   },
 ) {
@@ -96,6 +132,8 @@ export function setPlan(
       planExpiresAt: opts.planExpiresAt ?? null,
       paddleSubscriptionId: opts.subscriptionId || undefined,
       paddleCustomerId: opts.customerId || undefined,
+      stripeSubscriptionId: opts.stripeSubscriptionId,
+      stripeCustomerId: opts.stripeCustomerId || undefined,
       planUpdatedAt: opts.occurredAt,
       ...(opts.legacyCapacity !== undefined ? { legacyCapacity: opts.legacyCapacity } : {}),
     },
