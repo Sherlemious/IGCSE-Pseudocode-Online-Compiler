@@ -4,8 +4,9 @@ import { findCheckoutContact, findStripeIds } from '../repo';
 import { verifyPayForToken } from '../parentPay';
 import { badRequest, conflict, forbidden, HttpError } from '@/shared/http/errors';
 import { captureServerEvent } from '@/modules/telemetry/serverCapture';
-import { resolvePriceKey } from './catalog';
+import { regionalPriceKey, resolvePriceKey } from './catalog';
 import { getStripeEnv, siteOrigin } from './env';
+import { chargedRegion } from './region';
 import { getStripe } from './server';
 
 /**
@@ -15,6 +16,10 @@ import { getStripe } from './server';
  * Tax: `automatic_tax` makes Stripe Tax work out the rate from the buyer's
  * address, and `tax_id_collection` lets a school enter a VAT number. Prices are
  * created tax-inclusive (see seedStripe.ts).
+ *
+ * Region: the browser sends the list price key and the server swaps in the
+ * regional one for the buyer's country (`region.ts`). A regional key sent by the
+ * browser is refused.
  *
  * Everything we need to recognise the buyer later goes in `metadata`, which is
  * set here on the server, so the webhook can trust it (the signature proves the
@@ -28,8 +33,10 @@ export interface CheckoutUser {
 }
 
 export interface CheckoutInput {
-  /** A catalog lookup key, e.g. `tier_small_year` or `pass_may_june`. */
+  /** A list-price lookup key, e.g. `tier_small_year` or `pass_may_june`. */
   priceKey: string;
+  /** The buyer's country as the server sees it (`requestCountry`), never from the request body. */
+  country?: string | null;
   /** Where the click came from, kept for analytics. */
   from?: string | null;
   /** Signed parent-pay token: a parent paying for a student's pass. */
@@ -48,7 +55,7 @@ export async function createCheckout(user: CheckoutUser | null, input: CheckoutI
   if (!stripe) throw new CheckoutError(503, 'Payments are not configured.', 'NOT_CONFIGURED');
 
   const resolved = resolvePriceKey(input.priceKey);
-  if (!resolved) throw badRequest('Unknown plan.', 'UNKNOWN_PRICE');
+  if (!resolved || resolved.region !== 'list') throw badRequest('Unknown plan.', 'UNKNOWN_PRICE');
 
   const payForId = input.payFor ? verifyPayForToken(input.payFor) : null;
   if (input.payFor && !payForId) throw badRequest('This payment link has expired.', 'PAY_LINK_INVALID');
@@ -66,12 +73,16 @@ export async function createCheckout(user: CheckoutUser | null, input: CheckoutI
     throw conflict('You already have a subscription. Change it under Manage subscription.', 'ALREADY_SUBSCRIBED');
   }
 
-  const prices = await stripe.prices.list({ lookup_keys: [input.priceKey], active: true, limit: 1 });
+  const region = await chargedRegion(input.country);
+  const chargedKey = regionalPriceKey(input.priceKey, region);
+  const prices = await stripe.prices.list({ lookup_keys: [chargedKey], active: true, limit: 1 });
   const price = prices.data[0];
+  // No fallback to the list price: the page has already shown the regional one.
   if (!price) throw new CheckoutError(503, 'This plan is not available yet.', 'PRICE_NOT_FOUND');
 
   const metadata: Record<string, string> = {
     price_key: input.priceKey,
+    ...(chargedKey !== input.priceKey ? { price_region: region } : {}),
     ...(resolved.type === 'tier' ? { tier_slug: resolved.slug, interval: resolved.interval } : { pass_kind: resolved.pass.kind }),
     ...(user && !payForId ? { app_user_id: user.id } : {}),
     ...(payForId ? { pay_for: input.payFor! } : {}),
@@ -140,6 +151,7 @@ async function captureCheckoutOpened(
   const base = {
     transaction_id: session.id,
     price_id: metadata.price_key,
+    price_region: metadata.price_region ?? 'list',
     currency: session.currency ?? null,
     total: session.amount_total ?? null,
     billing_env: getStripeEnv(),

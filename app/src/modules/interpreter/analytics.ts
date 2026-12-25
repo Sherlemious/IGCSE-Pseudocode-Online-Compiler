@@ -22,7 +22,7 @@ export interface RunContext {
  * so "did this change help?" is a before/after comparison of hint_shown →
  * hint_resolved (and the next run's outcome) split by `hint_version`.
  */
-export const HINT_VERSION = '2026-11-26.1';
+export const HINT_VERSION = '2026-12-24.1';
 
 export type RunOutcome = 'success' | 'parse_error' | 'runtime_error' | 'aborted';
 
@@ -104,6 +104,11 @@ export function captureInterpreterError(
     offending_line: data.offendingLine ? data.offendingLine.slice(0, 200) : null,
     ...baseProps(ctx),
   });
+}
+
+/** A note shown after a run that finished without an error (see runNotices.ts). */
+export function captureRunNotice(notice: string, ctx: RunContext | undefined) {
+  captureRaw('run_notice_shown', { notice, hint_version: HINT_VERSION, ...baseProps(ctx) });
 }
 
 /** The friendly hint a student was shown (hint_id === the error category). */

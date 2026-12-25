@@ -1,4 +1,5 @@
 import { MONTH_PASS, PASS_CATALOG, type PassDef, type PassKind } from '../paddle/passes';
+import { REGIONAL_STUDENT_PRICES, type PriceRegion } from '../ppp';
 
 /**
  * The Stripe catalog. Every price is found by its **lookup key**, which is the
@@ -6,8 +7,9 @@ import { MONTH_PASS, PASS_CATALOG, type PassDef, type PassKind } from '../paddle
  * seed script (`prisma/seedStripe.ts`) creates the prices with these keys.
  * /pricing reads its amounts from here too, so the page and checkout agree.
  *
- * Amounts are USD cents and tax-inclusive (the page shows one figure in every
- * country), matching the Paddle catalog in docs/paddle-catalog.md. Stripe is the
+ * Amounts are USD cents and tax-inclusive, matching the Paddle catalog in
+ * docs/paddle-catalog.md. Student prices also have regional versions (`ppp.ts`)
+ * under the same key plus `_regional` or `_in`. Stripe is the
  * source of truth at checkout; these numbers are what the seed script creates
  * and what the page shows before and without a network call.
  *
@@ -47,9 +49,16 @@ export function passPriceKey(kind: PassKind): string {
   return `pass_${kind}`;
 }
 
-export type ResolvedPrice =
+/** The lookup key charged in a region. Teacher plans have no regional price, so their key never changes. */
+export function regionalPriceKey(baseKey: string, region: PriceRegion): string {
+  const isStudentPrice = baseKey.startsWith('pass_') || baseKey.startsWith('tier_student_');
+  return region === 'list' || !isStudentPrice ? baseKey : `${baseKey}_${region}`;
+}
+
+export type ResolvedPrice = { region: PriceRegion } & (
   | { type: 'tier'; slug: string; interval: BillingInterval }
-  | { type: 'pass'; pass: PassDef };
+  | { type: 'pass'; pass: PassDef }
+);
 
 const PASSES_BY_KIND: Record<PassKind, PassDef> = {
   month: MONTH_PASS,
@@ -60,24 +69,56 @@ const PASSES_BY_KIND: Record<PassKind, PassDef> = {
 /** Reverse of the key helpers. Null for anything that is not one of our keys. */
 export function resolvePriceKey(key: string | null | undefined): ResolvedPrice | null {
   if (!key) return null;
-  const tier = /^tier_([a-z]+)_(month|year)$/.exec(key);
-  if (tier && TIER_PRICES_USD_CENTS[tier[1]]) {
-    return { type: 'tier', slug: tier[1], interval: tier[2] as BillingInterval };
+  const tier = /^tier_([a-z]+)_(month|year)(?:_(regional|in))?$/.exec(key);
+  if (tier && Object.hasOwn(TIER_PRICES_USD_CENTS, tier[1]) && (!tier[3] || tier[1] === 'student')) {
+    return {
+      type: 'tier',
+      slug: tier[1],
+      interval: tier[2] as BillingInterval,
+      region: (tier[3] as PriceRegion | undefined) ?? 'list',
+    };
   }
-  const pass = /^pass_(month|may_june|oct_nov)$/.exec(key);
-  if (pass) return { type: 'pass', pass: PASSES_BY_KIND[pass[1] as PassKind] };
+  const pass = /^pass_(month|may_june|oct_nov)(?:_(regional|in))?$/.exec(key);
+  if (pass) {
+    return {
+      type: 'pass',
+      pass: PASSES_BY_KIND[pass[1] as PassKind],
+      region: (pass[2] as PriceRegion | undefined) ?? 'list',
+    };
+  }
   return null;
 }
 
-/** Every lookup key the seed script creates, with its amount in USD cents. */
-export function allCatalogPrices(): Array<{ key: string; cents: number; recurring: BillingInterval | null }> {
-  const out: Array<{ key: string; cents: number; recurring: BillingInterval | null }> = [];
+export interface CatalogPrice {
+  key: string;
+  /** `metadata.catalog_key` of the Stripe product this price belongs to. */
+  product: string;
+  currency: 'USD' | 'INR';
+  /** Minor units: cents or paise. */
+  amount: number;
+  recurring: BillingInterval | null;
+}
+
+/** Every price the seed script creates. */
+export function allCatalogPrices(): CatalogPrice[] {
+  const out: CatalogPrice[] = [];
+  const add = (key: string, product: string, currency: CatalogPrice['currency'], amount: number, recurring: BillingInterval | null) =>
+    out.push({ key, product, currency, amount, recurring });
+
   for (const [slug, p] of Object.entries(TIER_PRICES_USD_CENTS)) {
-    out.push({ key: tierPriceKey(slug, 'month'), cents: p.month, recurring: 'month' });
-    out.push({ key: tierPriceKey(slug, 'year'), cents: p.year, recurring: 'year' });
+    add(tierPriceKey(slug, 'month'), `tier_${slug}`, 'USD', p.month, 'month');
+    add(tierPriceKey(slug, 'year'), `tier_${slug}`, 'USD', p.year, 'year');
   }
   for (const [kind, cents] of Object.entries(PASS_PRICES_USD_CENTS)) {
-    out.push({ key: passPriceKey(kind as PassKind), cents, recurring: null });
+    add(passPriceKey(kind as PassKind), `pass_${kind}`, 'USD', cents, null);
+  }
+  for (const [name, p] of Object.entries(REGIONAL_STUDENT_PRICES)) {
+    const region = name as keyof typeof REGIONAL_STUDENT_PRICES;
+    add(regionalPriceKey(tierPriceKey('student', 'month'), region), 'tier_student', p.currency, p.month, 'month');
+    add(regionalPriceKey(tierPriceKey('student', 'year'), region), 'tier_student', p.currency, p.year, 'year');
+    for (const [kind, amount] of Object.entries(p.passes)) {
+      add(regionalPriceKey(passPriceKey(kind as PassKind), region), `pass_${kind}`, p.currency, amount, null);
+    }
   }
   return out;
 }

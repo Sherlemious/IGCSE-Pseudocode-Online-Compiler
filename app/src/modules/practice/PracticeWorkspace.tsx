@@ -14,7 +14,7 @@ import { findQuickFix } from '@/modules/interpreter/quickFix';
 import { diagnoseOutput } from './outputDiagnosis';
 import { PRACTICE_CHECK_HELP_FLAG, usePracticeVariant } from './practiceCoach';
 import ExamMarkingPanel from './ExamMarkingPanel';
-import { useFeatureFlagEnabled } from 'posthog-js/react';
+import { useHydratedFlag } from '@/modules/telemetry/useHydratedFlag';
 import { EXAM_MARKING_FLAG } from '@/modules/billing/featureFlags';
 import { suggestLearnPath } from '@/modules/learn/learnNudge';
 import PracticePassOffer from './PracticePassOffer';
@@ -238,7 +238,7 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
   // Examiner marking from the toolbar (15-mark questions): until Nov 2026 it sat
   // under the test results only, and nobody opened it. The panel picks the
   // request up when the Results tab shows it.
-  const examMarkingOn = useFeatureFlagEnabled(EXAM_MARKING_FLAG) === true;
+  const examMarkingOn = useHydratedFlag(EXAM_MARKING_FLAG);
   const [pendingMark, setPendingMark] = useState(false);
   const clearPendingMark = useCallback(() => setPendingMark(false), []);
   const requestExamMarking = () => {
@@ -299,7 +299,7 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
   }, [waitingForInput]);
 
   const showRunCheckNudge =
-    !isRunning && !isGrading && !gradeResponse && entries.length > 0 && !entries.some((e) => e.kind === 'error');
+    !isRunning && !isGrading && !gradeResponse && entries.length > 0 && !entries.some((e) => e.kind === 'error' || e.kind === 'notice');
 
   useEffect(() => {
     if (showRunCheckNudge && !runCheckNudgeSentRef.current) {
@@ -1000,6 +1000,14 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
               >
                 <span className="text-error shrink-0 font-bold">!</span>
                 <span className="text-error">{entry.text}</span>
+              </div>
+            );
+          }
+          if (entry.kind === 'notice') {
+            return (
+              <div key={i} className="terminal-line flex gap-2 whitespace-pre-wrap py-0.5 text-warning">
+                <Lightbulb size={14} className="shrink-0 mt-0.5" aria-label="Tip" />
+                <span>{entry.text}</span>
               </div>
             );
           }

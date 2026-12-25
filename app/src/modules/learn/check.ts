@@ -2,6 +2,7 @@ import { createSubmissionGrader } from '@/modules/practice/autograder';
 import type { QuickFix } from '@/modules/interpreter/quickFix';
 import type { FlowchartDoc } from '@/modules/interpreter/converters/flowchartDoc';
 import { flowchartToPseudocode } from '@/modules/interpreter/converters/flowchartToPseudocode';
+import { withoutComments } from './codeText';
 import type { LearnLesson } from './types';
 
 export type CheckReason =
@@ -27,31 +28,61 @@ export type LessonCheckResult = {
   fix?: QuickFix;
   /** Flowchart lessons: the box the problem is on. */
   nodeId?: string;
+  /** Passed only because capitals and spaces were let off. `message` says what to tidy. */
+  lenient?: boolean;
 };
 
-/** The code with each `//` comment removed (a `//` inside a string is kept). */
-export function withoutComments(code: string): string {
-  return code
-    .split('\n')
-    .map((line) => {
-      let inString = false;
-      for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (ch === '"') inString = !inString;
-        else if (!inString && ch === '/' && line[i + 1] === '/') return line.slice(0, i);
-      }
-      return line;
-    })
-    .join('\n');
-}
+export type CheckOptions = {
+  /** Insist on exact capitals and spaces, as the paper does. Off by default. */
+  strict?: boolean;
+};
 
 /** Needles must appear in the code itself: a starter's comment that mentions DIV does not count. */
-function containsAll(code: string, needles: string[]): string | null {
+function containsAll(code: string, needles: string[], has = (body: string, n: string) => body.includes(n)): string | null {
   const body = withoutComments(code);
   for (const needle of needles) {
-    if (!body.includes(needle)) return needle;
+    if (!has(body, needle)) return needle;
   }
   return null;
+}
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Is `needle` in the code, whatever its capitals and spaces? `count<-count+1`
+ * has `Count <- Count + 1`. Words must match whole, or `to` would be found in
+ * `total`, and a keyword inside a string does not count.
+ */
+function hasLoosely(body: string, needle: string): boolean {
+  if (body.includes(needle)) return true;
+  const text = (/^[A-Z_ ]+$/.test(needle) ? body.replace(/"[^"]*"/g, '""') : body).replace(/←/g, '<-');
+  // Words that sit side by side still need a space; around symbols it is optional.
+  const tokens = needle.match(/\w+|<-|<>|<=|>=|[^\w\s]/g) ?? [];
+  const pattern = tokens
+    .map((token, i) => {
+      const gap = i === 0 ? '' : /^\w/.test(token) && /\w$/.test(tokens[i - 1]) ? '\\s+' : '\\s*';
+      return gap + escapeRegExp(token);
+    })
+    .join('');
+  const start = /^\w/.test(needle) ? '(?<!\\w)' : '';
+  const end = /\w$/.test(needle) ? '(?!\\w)' : '';
+  return new RegExp(start + pattern + end, 'i').test(text);
+}
+
+/**
+ * Same output, whatever its capitals and spaces. Line breaks still count, and so
+ * does a space between two digits (`1 2` is not `12`). Lessons that change
+ * capitals on purpose (UCASE, LCASE) keep comparing them.
+ */
+function sameLoosely(expected: string, actual: string, lesson: LearnLesson): boolean {
+  const keepCase = /\b[UL]CASE\b|\bTO_(?:UPPER|LOWER)\b/i.test(lesson.solutionCode ?? '');
+  const squash = (raw: string) => {
+    const text = outputLines(raw)
+      .map((line) => line.replace(/(?<=\d)\s+(?=\d)/g, '\0').replace(/\s+/g, ''))
+      .join('\n');
+    return keepCase ? text : text.toLowerCase();
+  };
+  return squash(expected) === squash(actual);
 }
 
 /** A line that stores with `=`, which this compiler accepts and the paper does not. */
@@ -129,7 +160,12 @@ function outputLineNumber(code: string, index: number): number | undefined {
  * The printed lines are the right words in the wrong order, or the right words
  * with the wrong capitals. Returns null when the output is a different answer.
  */
-function explainOutputLines(expectedRaw: string, actualRaw: string, code: string): { message: string; line?: number } | null {
+function explainOutputLines(
+  expectedRaw: string,
+  actualRaw: string,
+  code: string,
+  strict: boolean,
+): { message: string; line?: number } | null {
   const expected = outputLines(expectedRaw);
   const actual = outputLines(actualRaw);
   if (expected.length === 0 || expected.length !== actual.length) return null;
@@ -152,7 +188,7 @@ function explainOutputLines(expectedRaw: string, actualRaw: string, code: string
     const want = expected.find((line) => line.toLowerCase() === got.toLowerCase());
     return want !== undefined && want !== got;
   });
-  const message = wrongCase
+  const message = wrongCase && strict
     ? `Wrong order, and these words need capitals. You printed ${joinLines(actual)}. Print ${joinLines(expected)}.`
     : `Wrong order. You printed ${joinLines(actual)}. Print ${joinLines(expected)}.`;
   return { message, line };
@@ -163,7 +199,7 @@ function explainOutputLines(expectedRaw: string, actualRaw: string, code: string
  * extra text or lines, and `OUTPUT a, b` gluing words together (commas add no
  * space). Both are explained with the student's own output.
  */
-function explainExtraOutput(expectedRaw: string, actualRaw: string): string | null {
+function explainExtraOutput(expectedRaw: string, actualRaw: string, same: (a: string, b: string) => boolean): string | null {
   const expected = outputLines(expectedRaw);
   const actual = outputLines(actualRaw);
   if (expected.length === 0 || actual.length === 0) return null;
@@ -179,14 +215,14 @@ function explainExtraOutput(expectedRaw: string, actualRaw: string): string | nu
 
   // Same number of lines, but a line holds the answer plus extra words.
   if (expected.length > 1 && expected.length === actual.length) {
-    const bad = expected.findIndex((line, i) => line !== actual[i]);
+    const bad = expected.findIndex((line, i) => !same(line, actual[i]));
     if (bad >= 0 && actual[bad].toLowerCase().includes(expected[bad].toLowerCase())) {
       return `Line ${bad + 1} should be only \`${expected[bad]}\`, but you printed \`${actual[bad]}\`. Print just that part on its own line.`;
     }
   }
 
   // The answer is in the output but surrounded by extra lines.
-  if (expected.length === 1 && actual.length > 1 && actual.includes(expected[0])) {
+  if (expected.length === 1 && actual.length > 1 && actual.some((line) => same(expected[0], line))) {
     return (
       `The answer \`${expected[0]}\` is there, but you also printed ${actual.length - 1} extra line(s): \`${oneLine(actualRaw.trim())}\`. ` +
       'Print it once — if an OUTPUT sits inside a loop or an ELSE, it runs for every pass.'
@@ -214,13 +250,22 @@ function containsAny(code: string, needles: string[]): string | null {
  * Deterministic check used by the player and by curriculum tests.
  * Interactive Run is separate — this always feeds `tests` / `expectedOutput`
  * through the same autograder as practice questions.
+ *
+ * Capitals and spaces are let off unless `strict`; a lenient pass says what the
+ * paper would want instead.
  */
-export async function checkLessonCode(lesson: LearnLesson, code: string): Promise<LessonCheckResult> {
+export async function checkLessonCode(
+  lesson: LearnLesson,
+  code: string,
+  { strict = false }: CheckOptions = {},
+): Promise<LessonCheckResult> {
   if (lesson.type === 'quiz') {
     return { ok: false, reason: 'quiz', message: 'This lesson is a quiz — pick the answers on the left.' };
   }
 
-  const missing = lesson.mustContain ? containsAll(code, lesson.mustContain) : null;
+  const missing = lesson.mustContain
+    ? containsAll(code, lesson.mustContain, strict ? undefined : hasLoosely)
+    : null;
   if (missing !== null) {
     const hint = mustContainMessage(code, missing);
     return { ok: false, reason: 'must_contain', message: hint.message, line: hint.line, fix: hint.fix };
@@ -241,6 +286,13 @@ export async function checkLessonCode(lesson: LearnLesson, code: string): Promis
     return { ok: false, reason: 'no_tests', message: 'This lesson has nothing to check yet.' };
   }
 
+  // What the paper would want, shown with a lenient pass. Spaces inside the code
+  // are never marked, so only a keyword in the wrong capitals is worth a word.
+  const loose = lesson.mustContain?.find((n) => /^[A-Z_ ]+$/.test(n) && containsAll(code, [n]) !== null);
+  let tidy = loose ? `write \`${loose}\` in capitals, like every keyword on the paper.` : null;
+  const exact = strict || lesson.exactOutput === true;
+  const same = (a: string, b: string) => (exact ? a === b : sameLoosely(a, b, lesson));
+
   const grade = createSubmissionGrader(code);
   for (let i = 0; i < cases.length; i++) {
     const test = cases[i];
@@ -255,6 +307,12 @@ export async function checkLessonCode(lesson: LearnLesson, code: string): Promis
         errorCategory: result.error.category ?? result.error.kind,
         actualOutput: result.actualOutput,
       };
+    }
+    if (!result.passed && !exact && sameLoosely(test.expectedOutput, result.actualOutput, lesson)) {
+      tidy =
+        `copy the output exactly. The question asks for \`${oneLine(test.expectedOutput.trim())}\`, ` +
+        `and you printed \`${oneLine(result.actualOutput.trim())}\`.`;
+      continue;
     }
     if (!result.passed) {
       const inputs = test.inputs.map((v) => `\`${v}\``).join(', ');
@@ -271,7 +329,7 @@ export async function checkLessonCode(lesson: LearnLesson, code: string): Promis
           `${label}${expected}, got \`${oneLine(result.actualOutput)}\` — the same answer as an earlier test. ` +
           'Work it out from the value you INPUT, not a fixed number.';
       } else {
-        const explained = explainOutputLines(test.expectedOutput, result.actualOutput, code);
+        const explained = explainOutputLines(test.expectedOutput, result.actualOutput, code, exact);
         if (explained) {
           return {
             ok: false,
@@ -281,7 +339,7 @@ export async function checkLessonCode(lesson: LearnLesson, code: string): Promis
             line: explained.line,
           };
         }
-        const extra = explainExtraOutput(test.expectedOutput, result.actualOutput);
+        const extra = explainExtraOutput(test.expectedOutput, result.actualOutput, same);
         message = extra
           ? `${label}${extra}`
           : `${label}${expected}, got \`${oneLine(result.actualOutput)}\`.`;
@@ -290,11 +348,11 @@ export async function checkLessonCode(lesson: LearnLesson, code: string): Promis
     }
   }
 
-  return {
-    ok: true,
-    reason: 'passed',
-    message: cases.length > 1 ? `All ${cases.length} tests passed.` : 'Output matches.',
-  };
+  const passed = cases.length > 1 ? `All ${cases.length} tests passed.` : 'Output matches.';
+  if (tidy) {
+    return { ok: true, reason: 'passed', lenient: true, message: `${passed} In the exam, ${tidy}` };
+  }
+  return { ok: true, reason: 'passed', message: passed };
 }
 
 /**
@@ -302,7 +360,11 @@ export async function checkLessonCode(lesson: LearnLesson, code: string): Promis
  * through the same tests as a code answer. (mustContain / mustNotContain are
  * about how code is written, so they don't apply to a drawing.)
  */
-export async function checkLessonFlowchart(lesson: LearnLesson, doc: FlowchartDoc): Promise<LessonCheckResult> {
+export async function checkLessonFlowchart(
+  lesson: LearnLesson,
+  doc: FlowchartDoc,
+  options?: CheckOptions,
+): Promise<LessonCheckResult> {
   const program = flowchartToPseudocode(doc);
   if (program.errors.length) {
     const first = program.errors[0];
@@ -317,6 +379,7 @@ export async function checkLessonFlowchart(lesson: LearnLesson, doc: FlowchartDo
   const result = await checkLessonCode(
     { ...lesson, type: 'grade', mustContain: undefined, mustNotContain: undefined },
     program.code,
+    options,
   );
   // Line numbers refer to the generated pseudocode; point at the box instead.
   const nodeId = result.line ? (program.lineToNode[result.line - 1] ?? undefined) : undefined;

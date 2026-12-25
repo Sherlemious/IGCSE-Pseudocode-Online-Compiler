@@ -84,6 +84,11 @@ describe('applySubscription', () => {
     );
   });
 
+  it('grants the Student plan for a regional price', async () => {
+    await apply(sub('active', 'tier_student_month_in'));
+    expect(repo.setPlan).toHaveBeenCalledWith('u1', expect.objectContaining({ plan: 'STUDENT', planTier: 'student' }));
+  });
+
   it('acts on the subscription as it is now, not as the event describes it', async () => {
     vi.mocked(repo.findBillingUserById).mockResolvedValue(user({ plan: 'STARTER', stripeSubscriptionId: 'sub_1' }));
     await applySubscription(sub('active'), stripeWith(sub('canceled')), NOW);

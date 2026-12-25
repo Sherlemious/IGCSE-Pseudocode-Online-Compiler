@@ -2,7 +2,7 @@
 
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import dynamic from 'next/dynamic';
-import { Terminal, Trash2, ChevronRight, Bug, ChevronDown, Copy, Check, Table2, Code2, Workflow, Download, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Terminal, Trash2, ChevronRight, Bug, ChevronDown, Copy, Check, Table2, Code2, Workflow, Download, AlertTriangle, RefreshCw, Lightbulb } from 'lucide-react';
 import type { OutputEntry, DebugVariable, TraceRow, PseudocodeError } from '@/modules/interpreter/core/types';
 import type { FlowNode, FlowEdge } from '@/modules/interpreter/converters/flowchartConverter';
 import TraceTable from './TraceTable';
@@ -126,6 +126,15 @@ const TerminalEntries = React.memo(function TerminalEntries({
                   </span>
                 )}
               </span>
+            </div>
+          );
+        }
+
+        if (entry.kind === 'notice') {
+          return (
+            <div key={i} className="terminal-line flex gap-2 whitespace-pre-wrap py-0.5 text-warning">
+              <Lightbulb className="shrink-0 mt-0.5 w-[1em] h-[1em]" aria-label="Tip" />
+              <span>{entry.text}</span>
             </div>
           );
         }

@@ -344,7 +344,7 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
             </p>
             {isPaidPreview && offer && (
               <div className="pt-1.5 border-t border-border/60">
-                <PassPriceLine offer={offer} />
+                <PassPriceLine />
               </div>
             )}
           </div>
@@ -467,7 +467,7 @@ export default function LearnPlayer({ course, level, lesson, premiumAccess: init
           </p>
           {paywalled && offer && (
             <div className="mb-4 rounded-xl border border-warning/30 bg-warning/5 p-3 text-sm">
-              <PassPriceLine offer={offer} />
+              <PassPriceLine />
               <p className="mt-1.5 text-dark-text">
                 {levelTitle(level)} ends with: {level.leaveWith}. No subscription to cancel, and you can ask for a
                 full refund within 14 days.

@@ -12,6 +12,7 @@ import { useFlowchartRun } from '@/modules/flowchart/useFlowchartRun';
 import { checkLessonFlowchart, type LessonCheckResult } from './check';
 import { lessonFlowchartStart } from './flowchartLesson';
 import { markAttempt, type ProgressMap } from './progress';
+import { useStrictChecks } from './strictChecks';
 import { captureLearn, learnLessonProps } from './telemetry';
 import type { LearnLesson, LearnLevel } from './types';
 
@@ -31,6 +32,7 @@ export default function LearnFlowchartPane({ courseId, level, lesson, onPassed, 
   const [check, setCheck] = useState<LessonCheckResult | null>(null);
   const [checking, setChecking] = useState(false);
   const [attempts, setAttempts] = useState(0);
+  const [strict] = useStrictChecks();
   const [tried, setTried] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ nodeId: string; nonce: number } | null>(null);
 
@@ -62,7 +64,7 @@ export default function LearnFlowchartPane({ courseId, level, lesson, onPassed, 
     const nextAttempts = attempts + 1;
     setAttempts(nextAttempts);
     try {
-      const result = await checkLessonFlowchart(lesson, doc);
+      const result = await checkLessonFlowchart(lesson, doc, { strict });
       setCheck(result);
       if (result.nodeId) setFocusRequest({ nodeId: result.nodeId, nonce: Date.now() });
       const map = markAttempt(lesson.id, {
@@ -75,6 +77,8 @@ export default function LearnFlowchartPane({ courseId, level, lesson, onPassed, 
         learnLessonProps(level, lesson, {
           ok: result.ok,
           reason: result.reason,
+          strict,
+          lenient_pass: result.lenient ?? false,
           answer_format: 'flowchart',
           error_category: result.errorCategory ?? null,
           attempts: nextAttempts,
@@ -86,7 +90,7 @@ export default function LearnFlowchartPane({ courseId, level, lesson, onPassed, 
     } finally {
       setChecking(false);
     }
-  }, [courseId, attempts, lesson, level, doc, program.code, onPassed, syncLesson]);
+  }, [courseId, attempts, strict, lesson, level, doc, program.code, onPassed, syncLesson]);
 
   const shownIssues =
     check && !check.ok && check.nodeId

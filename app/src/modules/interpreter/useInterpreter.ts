@@ -19,6 +19,7 @@ import {
   resolveOffendingLine,
 } from './errorMessages';
 import { rememberPlaygroundMistake } from './lastMistake';
+import { runNotices } from './runNotices';
 import {
   captureRun,
   captureInterpreterError,
@@ -29,6 +30,7 @@ import {
   captureInputReprompted,
   captureInputRepromptRecovered,
   captureUnchangedRunNudged,
+  captureRunNotice,
   type RunContext,
   type RunOutcome,
   type RerunInfo,
@@ -101,6 +103,7 @@ export function useInterpreter(runContext?: RunContext) {
   const entriesLenRef = useRef(0);
   // Program output lines produced this run (shown or not), for MAX_TERMINAL_LINES.
   const outputLinesRef = useRef(0);
+  const runHadNoticeRef = useRef(false);
 
   // Step-history buffer. Refs are the source of truth for step/stepBack logic
   // (read synchronously, immune to React batching / StrictMode double-invokes);
@@ -377,6 +380,7 @@ export function useInterpreter(runContext?: RunContext) {
       outputBuffer.current = [];
       entriesLenRef.current = 0;
       outputLinesRef.current = 0;
+      runHadNoticeRef.current = false;
       traceBuffer.current = [];
       traceOutputBuffer.current = [];
       traceStepRef.current = 0;
@@ -516,6 +520,19 @@ export function useInterpreter(runContext?: RunContext) {
             // Flush any remaining output / trace rows
             flushOutputSync();
             flushTraceSync();
+            // Exams give no advice; a flowchart's code is generated, so advice
+            // about its lines would point at nothing the student can see.
+            const feature = runContextRef.current?.feature;
+            // Stop also lands here, and a stopped run says nothing about the program.
+            if (!abortController.signal.aborted && feature !== 'exam' && feature !== 'flowchart') {
+              const notices = runNotices(source, outputLinesRef.current > 0);
+              if (notices.length) {
+                runHadNoticeRef.current = true;
+                entriesLenRef.current += notices.length;
+                setEntries((prev) => [...prev, ...notices.map((n) => ({ kind: 'notice' as const, text: n.text }))]);
+                notices.forEach((n) => captureRunNotice(n.id, runContextRef.current));
+              }
+            }
             finish('success');
             setIsRunning(false);
             setWaitingForInput(false);
@@ -617,6 +634,8 @@ export function useInterpreter(runContext?: RunContext) {
     },
     [breakpoints, resetDebugHistory, pushDebugSnapshot, reportRun, recordError, flushOutput, flushOutputSync, flushTrace, flushTraceSync]
   );
+
+  const lastRunHadNotice = useCallback(() => runHadNoticeRef.current, []);
 
   const run = useCallback(
     async (sourceCode: string, options?: RunOptions) => {
@@ -788,6 +807,8 @@ export function useInterpreter(runContext?: RunContext) {
     noteFixApplied,
     noteErrorHelp,
     dismissErrorInfo,
+    /** Did the last run end with a tip (see runNotices.ts)? Read it once `run` resolves. */
+    lastRunHadNotice,
     // Breakpoints
     breakpoints,
     // Trace

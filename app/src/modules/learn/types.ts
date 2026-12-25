@@ -47,6 +47,8 @@ export type LearnLesson = {
   tests?: LessonTest[];
   mustContain?: string[];
   mustNotContain?: string[];
+  /** The lesson is about exact output, so capitals and spaces count even in lenient checks. */
+  exactOutput?: boolean;
   quiz?: QuizItem[];
   /** Pseudocode drawn as a read-only flowchart under the lesson text. */
   diagramCode?: string;

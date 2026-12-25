@@ -193,3 +193,14 @@ describe('AS & A Level 9618 curriculum', () => {
     }
   });
 });
+
+describe('lenient checks across both paths', () => {
+  it('never pass an untouched starter that a strict check fails', async () => {
+    for (const { lesson } of [...flattenLessons(IGCSE_PAPER_2), ...flattenLessons(ALEVEL_9618)]) {
+      if (lesson.type === 'quiz' || lesson.type === 'flowchart' || !lesson.starterCode) continue;
+      const lenient = await checkLessonCode(lesson, lesson.starterCode);
+      const strict = await checkLessonCode(lesson, lesson.starterCode, { strict: true });
+      expect(lenient.ok, `${lesson.id} starter`).toBe(strict.ok);
+    }
+  });
+});

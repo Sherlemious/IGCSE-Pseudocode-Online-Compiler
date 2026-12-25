@@ -18,6 +18,8 @@ import {
   teacherBandForStudents,
 } from './limits';
 import { TEACHER_COMPARE } from './tierCopy';
+import { REGIONAL_STUDENT_PRICES } from './ppp';
+import { usePriceRegion } from './usePriceRegion';
 import AskParentButton from './AskParentButton';
 import PassMarkSample from './PassMarkSample';
 import PaymentsPausedDialog from './PaymentsPausedDialog';
@@ -264,10 +266,21 @@ export default function PricingClient({
   const [interval, setInterval] = useState<Interval>(
     autoInterval === 'month' ? 'month' : autoInterval === 'year' || showTeachers ? 'year' : 'month',
   );
-  // Prices are USD and tax-inclusive, the same in every country. Stripe may also
-  // offer the buyer's own currency at checkout; there is no quote to wait for here.
+  // Teacher prices are the list price everywhere. Student prices depend on the
+  // visitor's country, so they wait for the region; no quote means list price.
+  const region = usePriceRegion(showPasses);
+  const loading = showPasses && region === null;
   const quotes: Record<string, PriceQuote> = {};
-  const loading = false;
+  if (region && region !== 'list') {
+    const regional = REGIONAL_STUDENT_PRICES[region];
+    const quote = (minor: number): PriceQuote => ({
+      amount: minor / 100,
+      currency: regional.currency,
+      formatted: formatMajor(minor / 100, regional.currency),
+    });
+    if (studentMonthly?.monthPriceId) quotes[studentMonthly.monthPriceId] = quote(regional.month);
+    for (const pass of studentPasses) quotes[pass.priceId] = quote(regional.passes[pass.kind]);
+  }
   const [error, setError] = useState<string | null>(null);
   const [seats, setSeats] = useState(LIMITS.classroom.maxStudentsTotal);
   const [sessionSlug, setSessionSlug] = useState<string | null>(null);
@@ -321,6 +334,7 @@ export default function PricingClient({
       price_id: opts.priceId,
       paddle_env: paddleEnv,
       sku_type: opts.interval === 'pass' ? 'session_pass' : 'subscription',
+      price_region: region ?? 'unknown',
       source: checkoutSource ?? 'pricing',
       auto_opened: Boolean(opts.auto),
       signed_in: Boolean(appUserId),
@@ -475,7 +489,7 @@ export default function PricingClient({
         ? formatMajor(passQuote.amount * (1 - earlyBird.percent / 100), passQuote.currency)
         : null;
     // Shown at once, so the card does not lead with the $13 list price.
-    const catalogSale = earlyBird
+    const catalogSale = earlyBird && !loading
       ? formatMajor(Number((pass.listUsd * (1 - earlyBird.percent / 100)).toFixed(2)), 'USD')
       : null;
     const chargePrice = earlyPrice ?? catalogSale;

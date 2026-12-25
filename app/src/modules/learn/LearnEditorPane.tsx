@@ -1,11 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle, Play, Square, Terminal, XCircle } from 'lucide-react';
+import Link from 'next/link';
+import { CheckCircle, Lightbulb, Play, Square, SquareArrowOutUpRight, Terminal, XCircle } from 'lucide-react';
 import { CodeMirrorEditor, EditorUndoButtons, TraceTable, useEditorHistory } from '@/modules/compiler/editor';
 import { useInterpreter, type ErrorInfo } from '@/modules/interpreter/useInterpreter';
 import { checkLessonCode, type LessonCheckResult } from './check';
+import { handOffProgram, looksLikeOwnProgram } from './programHandoff';
 import { markAttempt, type ProgressMap } from './progress';
+import { useStrictChecks } from './strictChecks';
 import { captureLearn, learnLessonProps } from './telemetry';
 import type { LearnLesson, LearnLevel } from './types';
 
@@ -24,6 +27,9 @@ export default function LearnEditorPane({ courseId, level, lesson, onPassed, syn
   const [inlineHidden, setInlineHidden] = useState(false);
   const [checking, setChecking] = useState(false);
   const [attempts, setAttempts] = useState(0);
+  // The failed check was on a program of the student's own: offer the compiler.
+  const [ownProgram, setOwnProgram] = useState(false);
+  const [strict] = useStrictChecks();
   const inputRef = useRef<HTMLInputElement>(null);
   const {
     run, stop, clearEntries, provideInput, entries, isRunning, waitingForInput, errorLine, traceRows, maxTraceRows,
@@ -47,6 +53,7 @@ export default function LearnEditorPane({ courseId, level, lesson, onPassed, syn
   useEffect(() => {
     setCode(lesson.starterCode ?? '');
     setCheck(null);
+    setOwnProgram(false);
     setInlineHidden(false);
     setAttempts(0);
     clearEntries();
@@ -65,12 +72,15 @@ export default function LearnEditorPane({ courseId, level, lesson, onPassed, syn
   const handleCheck = useCallback(async () => {
     setChecking(true);
     setCheck(null);
+    setOwnProgram(false);
     const nextAttempts = attempts + 1;
     setAttempts(nextAttempts);
     try {
-      const result = await checkLessonCode(lesson, code);
+      const result = await checkLessonCode(lesson, code, { strict });
       setInlineHidden(false);
       setCheck(result);
+      const own = !result.ok && looksLikeOwnProgram(lesson, code);
+      setOwnProgram(own);
       const map = markAttempt(lesson.id, {
         lastOk: result.ok,
         lastReason: result.reason,
@@ -81,6 +91,9 @@ export default function LearnEditorPane({ courseId, level, lesson, onPassed, syn
         learnLessonProps(level, lesson, {
           ok: result.ok,
           reason: result.reason,
+          strict,
+          lenient_pass: result.lenient ?? false,
+          own_program: own,
           error_category: result.errorCategory ?? null,
           attempts: nextAttempts,
           message: result.message.slice(0, 180),
@@ -91,7 +104,7 @@ export default function LearnEditorPane({ courseId, level, lesson, onPassed, syn
     } finally {
       setChecking(false);
     }
-  }, [courseId, attempts, code, lesson, level, onPassed, syncLesson]);
+  }, [courseId, attempts, code, strict, lesson, level, onPassed, syncLesson]);
 
   const handleInputSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -194,6 +207,14 @@ export default function LearnEditorPane({ courseId, level, lesson, onPassed, syn
               </div>
             );
           }
+          if (entry.kind === 'notice') {
+            return (
+              <div key={i} className="mt-1 flex gap-1.5 whitespace-pre-wrap text-warning">
+                <Lightbulb size={12} className="mt-0.5 shrink-0" aria-label="Tip" />
+                <span className="min-w-0 break-words">{entry.text}</span>
+              </div>
+            );
+          }
           if (entry.kind === 'input') {
             if (entry.submitted) {
               return (
@@ -238,6 +259,27 @@ export default function LearnEditorPane({ courseId, level, lesson, onPassed, syn
         >
           {check.ok ? <CheckCircle size={14} className="shrink-0 mt-0.5" /> : <XCircle size={14} className="shrink-0 mt-0.5" />}
           <span className="min-w-0 break-words">{check.message}</span>
+        </div>
+      )}
+      {check && !check.ok && ownProgram && (
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t border-primary/30 bg-primary/10 text-xs text-light-text">
+          <span className="min-w-0">
+            Working on your own program? Check only marks this lesson. The compiler runs anything.
+          </span>
+          <Link
+            href="/?from=learn_own_program"
+            onClick={() => {
+              handOffProgram(code);
+              captureLearn(
+                'learn_open_in_compiler_clicked',
+                learnLessonProps(level, lesson, { reason: check.reason, error_category: check.errorCategory ?? null }),
+              );
+            }}
+            className="inline-flex items-center gap-1.5 min-h-9 px-2.5 rounded-md bg-primary text-on-primary font-semibold hover:opacity-90"
+          >
+            <SquareArrowOutUpRight size={12} />
+            Open it in the compiler
+          </Link>
         </div>
       )}
     </div>
