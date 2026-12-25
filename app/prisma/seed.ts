@@ -4,6 +4,8 @@ import { thinTopicQuestions } from './thinTopicQuestions';
 import { igcseRecentPaperQuestions } from './igcseRecentPaperQuestions';
 import { flowchartQuestions } from './flowchartQuestions';
 import { studentDrillQuestions } from './studentDrillQuestions';
+import { mayJune2026Questions } from './mayJune2026Questions';
+import { aLevelPracticeQuestions } from './aLevelPracticeQuestions';
 
 const prisma = new PrismaClient();
 
@@ -10412,6 +10414,8 @@ CALL Compress()`,
   ...igcseRecentPaperQuestions,
   ...flowchartQuestions,
   ...studentDrillQuestions,
+  ...mayJune2026Questions,
+  ...aLevelPracticeQuestions,
 ];
 
 // ─── Main seed function ────────────────────────────────────────────────────────
