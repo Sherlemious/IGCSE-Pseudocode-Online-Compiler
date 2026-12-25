@@ -6,7 +6,7 @@
 import { chainedComparisonMessage, firstChainedComparison } from './chainedComparison';
 
 export interface RunNotice {
-  id: 'never_called' | 'chained_comparison';
+  id: 'never_called' | 'no_output' | 'chained_comparison';
   text: string;
 }
 
@@ -107,12 +107,46 @@ export function neverCalledNotice(source: string): RunNotice | null {
   };
 }
 
+/** The last variable the main program stored something in or read, for an OUTPUT example. */
+function lastVariable(main: string[]): string | null {
+  for (let i = main.length - 1; i >= 0; i--) {
+    const m =
+      main[i].match(/^([A-Za-z_]\w*)\s*(?:<-|←|=)/) ?? main[i].match(/^INPUT\s+([A-Za-z_]\w*)\s*(?:,|$)/i);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/**
+ * The program finished and printed nothing. Said out loud, because an empty
+ * terminal reads as "Run is broken" and students keep pressing it.
+ */
+export function noOutputNotice(source: string): RunNotice {
+  const { routines, main } = splitRoutines(source);
+  const all = [...main, ...routines.flatMap((r) => r.body)];
+  const text = (() => {
+    if (!all.length) return 'There is no code to run yet, only comments or blank lines.';
+    if (all.some((line) => /\b(?:OUTPUT|PRINT)\b/i.test(line)))
+      return (
+        'Your program ran, but it never reached an OUTPUT line.\n' +
+        'Check the IF or loop around OUTPUT: its condition was not true this time.'
+      );
+    if (all.some((line) => /^(?:WRITEFILE|PUTRECORD)\b/i.test(line)))
+      return 'Your program ran. It wrote to a file and printed nothing here.\nAdd an OUTPUT line to see something in the terminal.';
+    const name = lastVariable(main);
+    return (
+      'Your program ran, but it has no OUTPUT line, so there is nothing to show.\n' +
+      `Add one at the end, for example: OUTPUT ${name ?? '"Hello"'}`
+    );
+  })();
+  return { id: 'no_output', text };
+}
+
 /** Notes for a run that ended without an error, most useful first. */
 export function runNotices(source: string, printedAnything: boolean): RunNotice[] {
   const notices: RunNotice[] = [];
   if (!printedAnything) {
-    const uncalled = neverCalledNotice(source);
-    if (uncalled) notices.push(uncalled);
+    notices.push(neverCalledNotice(source) ?? noOutputNotice(source));
   }
   const chained = firstChainedComparison(source.split('\n'));
   if (chained) {

@@ -8,10 +8,14 @@
  */
 import { parse } from './parser';
 import {
+  INPUT_SYNONYMS,
   englishComparisonRewrite,
+  forWordRewrite,
+  inputSynonymRewrite,
   nearestKeyword,
   resolveOffendingLine,
   reversedComparisonRewrite,
+  stepOperatorRewrite,
   typeUsedAsVariable,
 } from './errorMessages';
 import { BUILTIN_SIGNATURES } from './builtinSignatures';
@@ -302,6 +306,17 @@ function* candidates(lines: string[], flagged: number): Generator<QuickFix> {
     if (synonym && (synonym[1] ?? synonym[2])?.trim())
       yield* yieldIf(replace('output_synonym', `OUTPUT ${(synonym[1] ?? synonym[2]).trim()}`));
 
+    // READ x / GET Name, Age → one INPUT line each
+    const readLine = inputSynonymRewrite(code);
+    if (readLine) yield* yieldIf(replace('input_synonym', readLine.next));
+    // i++ / Total += 5 → i <- i + 1
+    const stepped = stepOperatorRewrite(code);
+    if (stepped) yield* yieldIf(replace('step_operator', stepped.next));
+    // i <- 1 TO 10 / FORi <- 1 TO 10 → FOR i <- 1 TO 10
+    // Only with a NEXT below: without one the new FOR would swallow the rest of the program.
+    const forWord = lines.slice(flagged).some((l) => /^\s*NEXT\b/i.test(l)) ? forWordRewrite(code) : null;
+    if (forWord) yield* yieldIf(replace('add_for', forWord.next));
+
     // `=>` / `=<` are >= / <= written backwards. Offered on its own so the
     // button id matches the hint; operator_symbols below still covers a line
     // that also has != or ==.
@@ -443,7 +458,7 @@ function* candidates(lines: string[], flagged: number): Generator<QuickFix> {
       bareCall &&
       !BUILTIN_SIGNATURES[bareCall[1].toUpperCase()] &&
       !nearestKeyword(bareCall[1]) &&
-      !new RegExp(`^${OUTPUT_SYNONYMS}$`, 'i').test(bareCall[1])
+      !new RegExp(`^(?:${OUTPUT_SYNONYMS}|${INPUT_SYNONYMS})$`, 'i').test(bareCall[1])
     )
       yield* yieldIf(replace('add_call', `CALL ${code}`));
 

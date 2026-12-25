@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { Braces, Play, BookOpen, GraduationCap, Bug, X } from 'lucide-react';
+import { closePrompt, openPrompt } from '@/shared/lib/promptGate';
 import { ONBOARDING_KEY } from './constants';
 
 interface TourStep {
@@ -73,6 +74,12 @@ export default function OnboardingTour() {
       /* ignore */
     }
   }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    openPrompt('tour');
+    return () => closePrompt('tour');
+  }, [visible]);
 
   // Measure target element
   const measureTarget = useCallback(() => {

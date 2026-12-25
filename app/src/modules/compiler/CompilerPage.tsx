@@ -25,6 +25,7 @@ import { FLOWCHART_IMPORT_KEY } from '@/modules/flowchart/constants';
 import { formatPseudocode } from '@/modules/interpreter/formatter';
 import Footer from '@/modules/compiler/footer';
 import OnboardingTour from '@/modules/onboarding/OnboardingTour';
+import { canShowPrompt, closePrompt, isPhoneViewport, openPrompt } from '@/shared/lib/promptGate';
 import FeedbackSurvey, { shouldShowFeedbackSurvey } from '@/modules/feedback/FeedbackSurvey';
 import { useInterpreter } from '@/modules/interpreter/useInterpreter';
 import { captureEvent } from '@/modules/interpreter/analytics';
@@ -55,6 +56,9 @@ import {
 import { fetchPlaygroundSnapshot, putPlaygroundSnapshot, saveLocalPlayground } from './playgroundSnapshot';
 
 const FEEDBACK_RUN_THRESHOLD = 2;
+/** Clicks on Stop this soon after Run are the tail of a double-click. */
+const DOUBLE_CLICK_GUARD_MS = 600;
+const SAVE_SHEET_DELAY_MS = 1500;
 const FEEDBACK_RUN_LS_KEY = 'compiler_run_count';
 
 function loadInitialCode(): string {
@@ -146,6 +150,7 @@ const CompilerPage: React.FC = () => {
 
   const {
     entries,
+    runInfo,
     isRunning: interpreterRunning,
     waitingForInput,
     isStepping,
@@ -280,7 +285,9 @@ const CompilerPage: React.FC = () => {
   }, [snapshotUserId]);
 
   useEffect(() => {
-    if (authStatus === 'authenticated') setSaveSheetOpen(false);
+    if (authStatus !== 'authenticated') return;
+    setSaveSheetOpen(false);
+    closePrompt('save_program');
   }, [authStatus]);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
@@ -671,8 +678,11 @@ const CompilerPage: React.FC = () => {
   }, []);
 
   const triggerFeedback = useCallback(() => {
+    // On a phone the survey would cover the output. Held back, it asks again after a later run.
+    if (isPhoneViewport() || !canShowPrompt()) return;
     if (!feedbackShownRef.current && shouldShowFeedbackSurvey()) {
       feedbackShownRef.current = true;
+      openPrompt('feedback');
       setShowFeedback(true);
     }
   }, []);
@@ -694,9 +704,61 @@ const CompilerPage: React.FC = () => {
     suggestPlaygroundPractice();
   };
 
+  const saveSheetTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancelPendingSaveSheet = () => {
+    if (saveSheetTimer.current === undefined) return;
+    clearTimeout(saveSheetTimer.current);
+    saveSheetTimer.current = undefined;
+    closePrompt('save_program');
+  };
+
+  // Leaving the page takes these two down with it, so free their slot.
+  useEffect(
+    () => () => {
+      clearTimeout(saveSheetTimer.current);
+      closePrompt('feedback');
+      closePrompt('save_program');
+    },
+    [],
+  );
+
+  // The start card counts as a prompt: no corner card on top of it or right after it.
+  useEffect(() => {
+    if (learnFirst !== 'show') return;
+    openPrompt('start_card');
+    return () => closePrompt('start_card');
+  }, [learnFirst]);
+
+  // Bumped when Run is pressed while the program waits for INPUT.
+  const [inputNudgeKey, setInputNudgeKey] = useState(0);
+  const runStart = useRef({ at: 0, code: '' });
+
+  const showEmptyHint = () =>
+    toast.info('Nothing to run yet. Write some code in the editor, or pick one from Examples.', { id: 'empty-run' });
+
+  // Stop takes Run's place in the toolbar, so the second click of a double-click
+  // on Run lands on it. The keyboard shortcut and the command palette always stop.
+  const handleStopClick = () => {
+    if (Date.now() - runStart.current.at < DOUBLE_CLICK_GUARD_MS) {
+      setInputNudgeKey((k) => k + 1);
+      return;
+    }
+    stop();
+  };
+
   const handleRunCode = async () => {
-    if (!activeTab.content.trim()) return;
+    if (!activeTab.content.trim()) {
+      showEmptyHint();
+      return;
+    }
     setOutputTab('terminal');
+    // Restarting the same program would only ask the same question again.
+    if (waitingForInput && runStart.current.code === activeTab.content) {
+      setInputNudgeKey((k) => k + 1);
+      return;
+    }
+    runStart.current = { at: Date.now(), code: activeTab.content };
+    cancelPendingSaveSheet();
     const outcome = await run(activeTab.content, { cursorLine: cursor?.line });
 
     // A tip means the program didn't do what they meant: a prompt would cover it,
@@ -707,8 +769,14 @@ const CompilerPage: React.FC = () => {
       authStatus !== 'authenticated' &&
       (forceSavePromptFromUrl() || !hasShownSavePrompt())
     ) {
-      markSavePromptShown();
-      setSaveSheetOpen(true);
+      // Let them see their output first: the sheet covers it. Another run in the
+      // meantime cancels it, and it waits for the next clean one.
+      openPrompt('save_program');
+      saveSheetTimer.current = setTimeout(() => {
+        saveSheetTimer.current = undefined;
+        markSavePromptShown();
+        setSaveSheetOpen(true);
+      }, SAVE_SHEET_DELAY_MS);
     } else if (cleanRun) {
       // A return day's run asks for the May/June pass. The easy-question toast
       // keeps the first day. (The playground "start the Paper 2 Path" toast was
@@ -750,8 +818,13 @@ const CompilerPage: React.FC = () => {
   }, [showPostRunCta]);
 
   const handleDebugCode = async () => {
-    if (!activeTab.content.trim()) return;
+    if (!activeTab.content.trim()) {
+      showEmptyHint();
+      return;
+    }
     setOutputTab('terminal');
+    runStart.current = { at: Date.now(), code: activeTab.content };
+    cancelPendingSaveSheet();
     await debugRun(activeTab.content, { cursorLine: cursor?.line });
   };
 
@@ -804,6 +877,7 @@ const CompilerPage: React.FC = () => {
             onRunCode={handleRunCode}
             onDebugCode={handleDebugCode}
             isRunning={interpreterRunning}
+            waitingForInput={waitingForInput}
             isStepping={isStepping}
             debugLine={debugLine}
             errorLine={errorLine}
@@ -814,6 +888,7 @@ const CompilerPage: React.FC = () => {
             debugStepCount={debugStepCount}
             onContinue={continueExecution}
             onStop={stop}
+            onStopClick={handleStopClick}
             onSelectExample={handleExampleSelect}
             onCursorChange={setCursor}
             tabs={tabs}
@@ -852,6 +927,8 @@ const CompilerPage: React.FC = () => {
         <div className={`flex-1 min-h-0 flex-col overflow-hidden ${collapsed === 'output' ? 'hidden' : 'flex'}`}>
           <OutputDisplay
             entries={entries}
+            runInfo={runInfo}
+            inputNudgeKey={inputNudgeKey}
             isRunning={interpreterRunning}
             waitingForInput={waitingForInput}
             onInputSubmit={provideInput}
@@ -956,10 +1033,18 @@ const CompilerPage: React.FC = () => {
       <Footer isRunning={isRunning} cursor={cursor} lineCount={lineCount} />
       {learnFirst === 'off' && !cameWithProgram && <OnboardingTour />}
       {learnFirst === 'show' && <LearnFirstStart onUseCompiler={() => setLearnFirst('off')} />}
-      {showFeedback && <FeedbackSurvey onDismiss={() => setShowFeedback(false)} />}
+      {showFeedback && (
+        <FeedbackSurvey
+          onDismiss={() => {
+            closePrompt('feedback');
+            setShowFeedback(false);
+          }}
+        />
+      )}
       {saveSheetOpen && (
         <SaveProgramSheet
           onClose={() => {
+            closePrompt('save_program');
             setSaveSheetOpen(false);
             offerAfterRun();
           }}
@@ -973,6 +1058,7 @@ const CompilerPage: React.FC = () => {
             hadLocalOnMount.current = true;
             try { saveLocalPlayground(mainTabContent); } catch { /* still try the cloud */ }
             const updated = await updateSession();
+            closePrompt('save_program');
             setSaveSheetOpen(false);
             if (updated?.user?.id && await putPlaygroundSnapshot(updated.user.id, mainTabContent)) {
               toast.success('Program saved to your account');

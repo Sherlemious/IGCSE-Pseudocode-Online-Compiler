@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findChainedComparison } from '../chainedComparison';
 import { categorizeParseError, humanizeParseError, parseHintDetail } from '../errorMessages';
-import { neverCalledNotice, runNotices } from '../runNotices';
+import { neverCalledNotice, noOutputNotice, runNotices } from '../runNotices';
 import { parse } from '../parser';
 import { gradeSubmission } from '@/modules/practice/autograder';
 
@@ -84,6 +84,31 @@ describe('findChainedComparison', () => {
     'IF A <> B THEN',
     'IF ELSE 59 < Marks >= 40',
   ])('ignores %s', (line) => expect(findChainedComparison(line)).toBeNull());
+});
+
+describe('a run that printed nothing', () => {
+  it('suggests an OUTPUT with the last variable used', () => {
+    const n = runNotices('INPUT Price\nTotal <- Price * 2', false);
+    expect(n.map((x) => x.id)).toEqual(['no_output']);
+    expect(n[0].text).toContain('OUTPUT Total');
+    expect(noOutputNotice('INPUT Name, "Your name?"').text).toContain('OUTPUT Name');
+    expect(noOutputNotice('DECLARE X : INTEGER').text).toContain('OUTPUT "Hello"');
+  });
+
+  it('points at the condition when an OUTPUT line was never reached', () => {
+    expect(noOutputNotice('X <- 1\nIF X > 5 THEN\n  OUTPUT X\nENDIF').text).toContain('never reached an OUTPUT line');
+    expect(noOutputNotice('X <- 1 // OUTPUT X').text).toContain('no OUTPUT line');
+  });
+
+  it('knows about files and comment-only programs', () => {
+    expect(noOutputNotice('OPENFILE "a.txt" FOR WRITE\nWRITEFILE "a.txt", X').text).toContain('wrote to a file');
+    expect(noOutputNotice('// just a note').text).toContain('no code to run yet');
+  });
+
+  it('gives one explanation, and none when something was printed', () => {
+    expect(runNotices('PROCEDURE Main()\n  OUTPUT 1\nENDPROCEDURE', false).map((n) => n.id)).toEqual(['never_called']);
+    expect(runNotices('Total <- 1', true)).toEqual([]);
+  });
 });
 
 describe('never-called routines', () => {

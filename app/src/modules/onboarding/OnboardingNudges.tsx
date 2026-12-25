@@ -24,6 +24,11 @@
  *    Also right after a student answers the sitting card with May/Jun 2027.
  *    Once per browser.
  *
+ * One prompt at a time, counting the playground's own (save sheet, toasts,
+ * survey), with a quiet gap after each: see shared/lib/promptGate.ts. On a phone
+ * no card shows on the playground or a practice question, where it would cover
+ * the code or the output. Neither case marks the card as shown.
+ *
  * One card at a time. A card that is already up is left alone until it is
  * dismissed or the visitor lands on a quiet page, so a later threshold
  * doesn't swap it out from under them.
@@ -47,6 +52,7 @@ import { captureEvent } from '@/modules/interpreter/analytics';
 import { PARTNERS, partnerOutHref } from '@/modules/partners/partners';
 import { authHref } from '@/modules/auth/callback';
 import { FLOWCHART_VISITED_KEY } from '@/modules/flowchart/constants';
+import { canShowPrompt, closePrompt, isPhoneViewport, openPrompt } from '@/shared/lib/promptGate';
 import NudgeCard from './NudgeCard';
 import ExamNudgeCard from './ExamNudgeCard';
 import SittingCard from './SittingCard';
@@ -67,6 +73,9 @@ const LS = {
 
 type NudgeKey = 'signup' | 'learn' | 'exam' | 'flowchart' | 'sitting' | 'partner';
 type ActiveNudge = NudgeKey | null;
+
+/** The corner cards share one name in the prompt gate. */
+const SLOT = 'corner_card';
 
 const THRESHOLDS = {
   sittingMs: 60_000,
@@ -105,6 +114,8 @@ export default function OnboardingNudges() {
   // The playground asks for the pass after a return-day run, not on page load.
   const playgroundRef = useRef(pathname === '/');
   playgroundRef.current = pathname === '/';
+  const editorPageRef = useRef(false);
+  editorPageRef.current = pathname === '/' || !!pathname?.startsWith('/practice/');
   const startRef = useRef<number>(Date.now());
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const dbSyncedRef = useRef(false);
@@ -150,6 +161,7 @@ export default function OnboardingNudges() {
     (key: NudgeKey, delay = 0) => {
       if (cardUp.current) return;
       cardUp.current = true;
+      openPrompt(SLOT);
       markShown(key);
       ph?.capture('nudge_shown', { nudge: key });
       setTimeout(() => setActiveNudge(key), delay);
@@ -160,6 +172,7 @@ export default function OnboardingNudges() {
   const dismissNudge = useCallback(
     (key: NudgeKey) => {
       cardUp.current = false;
+      closePrompt(SLOT);
       // The sitting card closes itself after an answer; that isn't a dismissal.
       if (!(key === 'sitting' && sittingAnsweredRef.current)) ph?.capture('nudge_dismissed', { nudge: key });
       setActiveNudge(null);
@@ -192,6 +205,7 @@ export default function OnboardingNudges() {
   useEffect(() => {
     if (isQuietPath(pathname)) {
       cardUp.current = false;
+      closePrompt(SLOT);
       setActiveNudge(null);
     }
   }, [pathname]);
@@ -199,6 +213,7 @@ export default function OnboardingNudges() {
   const handleCta = useCallback(
     (key: NudgeKey, action: () => void) => {
       cardUp.current = false;
+      closePrompt(SLOT);
       ph?.capture('nudge_clicked', { nudge: key });
       setActiveNudge(null);
       action();
@@ -209,7 +224,8 @@ export default function OnboardingNudges() {
   const checkNudges = useCallback(
     (totalMs: number, sessions: number) => {
       // Not marked as shown: it waits until they're back on a normal page.
-      if (quietRef.current || cardUp.current) return;
+      if (quietRef.current || cardUp.current || !canShowPrompt()) return;
+      if (isPhoneViewport() && editorPageRef.current) return;
       if (teacherRef.current && nudgesSyncedRef.current && !lsGet(LS.partner)) {
         triggerNudge('partner', 4_000);
         captureEvent('partner_ad_shown', { partner: 'learningmate', surface: 'popup' });

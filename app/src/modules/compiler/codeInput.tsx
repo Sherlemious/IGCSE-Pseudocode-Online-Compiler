@@ -57,6 +57,7 @@ interface CodeInputProps {
   onRunCode: () => void;
   onDebugCode: () => void;
   isRunning: boolean;
+  waitingForInput: boolean;
   isStepping: boolean;
   debugLine: number | null;
   errorLine?: number | null;
@@ -66,6 +67,8 @@ interface CodeInputProps {
   debugStepCount: number;
   onContinue: () => void;
   onStop: () => void;
+  /** The toolbar's Stop button (ignores the tail of a double-click on Run). */
+  onStopClick: () => void;
   onSelectExample: (code: string) => void;
   onCursorChange?: (pos: CursorPosition) => void;
   tabs: EditorTab[];
@@ -112,6 +115,7 @@ const CodeInput: React.FC<CodeInputProps> = ({
   onRunCode,
   onDebugCode,
   isRunning,
+  waitingForInput,
   isStepping,
   debugLine,
   errorLine,
@@ -121,6 +125,7 @@ const CodeInput: React.FC<CodeInputProps> = ({
   debugStepCount,
   onContinue,
   onStop,
+  onStopClick,
   onSelectExample,
   onCursorChange,
   tabs,
@@ -452,12 +457,12 @@ const CodeInput: React.FC<CodeInputProps> = ({
 
           {isRunning && (
             <button
-              onClick={onStop}
-              className="flex items-center gap-1 px-2 py-1 text-xs text-error hover:bg-error/10 rounded transition-colors"
+              onClick={onStopClick}
+              className="flex items-center gap-1 rounded bg-error/10 px-2.5 py-1 text-xs font-semibold text-error hover:bg-error/20 transition-colors"
               title="Stop (Ctrl+Shift+K)"
             >
               <Square className="h-3.5 w-3.5" />
-              <span className="hidden @md:inline">Stop</span>
+              <span>Stop</span>
             </button>
           )}
 
@@ -473,14 +478,14 @@ const CodeInput: React.FC<CodeInputProps> = ({
               </button>
               <button
                 onClick={onRunCode}
-                className={`flex items-center gap-1 px-2 py-1 text-xs text-success hover:bg-success/10 rounded transition-colors ${
+                className={`flex items-center gap-1 rounded bg-success/10 px-2.5 py-1 text-xs font-semibold text-success hover:bg-success/20 transition-colors ${
                   runPulse === 'success' ? 'run-pulse-success' : runPulse === 'error' ? 'run-pulse-error' : ''
                 }`}
                 title="Run Code (Ctrl+Enter)"
                 data-tour="run-button"
               >
                 <Play className="h-3.5 w-3.5 pointer-events-none" />
-                <span className="hidden @md:inline pointer-events-none">Run</span>
+                <span className="pointer-events-none">Run</span>
                 <kbd className="hidden @2xl:inline ml-1 pointer-events-none">Ctrl+Enter</kbd>
               </button>
             </>
@@ -509,6 +514,7 @@ const CodeInput: React.FC<CodeInputProps> = ({
           onRun={onRunCode}
           onStop={onStop}
           isRunning={isRunning}
+          canRunWhileWaiting={waitingForInput}
           readOnly={isStepping}
           debugLine={debugLine}
           errorLine={errorLine}

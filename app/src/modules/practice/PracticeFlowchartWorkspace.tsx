@@ -118,6 +118,7 @@ export default function PracticeFlowchartWorkspace({ questionId, difficulty, que
     isRunning,
     isStepping,
     waitingForInput,
+    runInfo,
     provideInput,
     stop,
     step,
@@ -361,7 +362,7 @@ export default function PracticeFlowchartWorkspace({ questionId, difficulty, que
           </div>
           <div className="flex-1 min-h-0 overflow-auto scrollbar-pretty bg-background">
             {tab === 'output' && (
-              <FlowchartTerminal entries={entries} isRunning={isRunning} waitingForInput={waitingForInput} onInput={provideInput} />
+              <FlowchartTerminal entries={entries} isRunning={isRunning} runInfo={runInfo} onInput={provideInput} />
             )}
             {tab === 'code' &&
               (program.errors.length ? (

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import { ArrowRight, Target, X } from 'lucide-react';
 import { captureEvent } from '@/modules/interpreter/analytics';
+import { canShowPrompt, closePrompt, isPhoneViewport, openPrompt } from '@/shared/lib/promptGate';
 import { readPlaygroundMistake } from '@/modules/interpreter/lastMistake';
 import { DEFAULT_PRACTICE_TITLE, matchMistake } from './mistakeQuestions';
 import { PRACTICE_QUESTION_MATCH_FLAG, readPracticeVariant } from './practiceCoach';
@@ -27,6 +28,8 @@ function forcedFromUrl(): boolean {
  */
 export function suggestPlaygroundPractice(): boolean {
   const force = forcedFromUrl();
+  // On a phone the toast would cover the output; the "Next:" bar under it links to Practice too.
+  if (!force && (isPhoneViewport() || !canShowPrompt())) return false;
   try {
     if (!force && localStorage.getItem(SHOWN_KEY) === '1') return false;
     if (!force) localStorage.setItem(SHOWN_KEY, '1');
@@ -34,6 +37,7 @@ export function suggestPlaygroundPractice(): boolean {
     return false;
   }
 
+  openPrompt(NUDGE);
   window.setTimeout(() => {
     const variant = readPracticeVariant(PRACTICE_QUESTION_MATCH_FLAG);
     const remembered = variant === 'test' ? readPlaygroundMistake() : null;
@@ -91,7 +95,13 @@ export function suggestPlaygroundPractice(): boolean {
           </button>
         </div>
       ),
-      { duration: 15_000, position: 'bottom-right', unstyled: true },
+      {
+        duration: 15_000,
+        position: 'bottom-right',
+        unstyled: true,
+        onDismiss: () => closePrompt(NUDGE),
+        onAutoClose: () => closePrompt(NUDGE),
+      },
     );
   }, force ? 0 : 1500);
 

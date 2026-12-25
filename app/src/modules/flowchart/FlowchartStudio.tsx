@@ -73,6 +73,7 @@ export default function FlowchartStudio() {
     isRunning,
     isStepping,
     waitingForInput,
+    runInfo,
     debugLine,
     provideInput,
     stop,
@@ -391,7 +392,7 @@ export default function FlowchartStudio() {
                 </p>
               ))}
             {tab === 'terminal' && (
-              <FlowchartTerminal entries={entries} isRunning={isRunning} waitingForInput={waitingForInput} onInput={provideInput} />
+              <FlowchartTerminal entries={entries} isRunning={isRunning} runInfo={runInfo} onInput={provideInput} />
             )}
             {tab === 'problems' &&
               (issues.length ? (

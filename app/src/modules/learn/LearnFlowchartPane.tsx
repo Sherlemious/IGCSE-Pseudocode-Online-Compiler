@@ -37,7 +37,7 @@ export default function LearnFlowchartPane({ courseId, level, lesson, onPassed, 
   const [focusRequest, setFocusRequest] = useState<{ nodeId: string; nonce: number } | null>(null);
 
   const runner = useFlowchartRun(doc, { feature: 'learn', questionId: lesson.id, surface: 'learn' });
-  const { program, issues, activeNodeId, entries, isRunning, waitingForInput, provideInput, stop, clearEntries, runFlowchart } =
+  const { program, issues, activeNodeId, entries, isRunning, waitingForInput, runInfo, provideInput, stop, clearEntries, runFlowchart } =
     runner;
 
   useEffect(() => {
@@ -157,7 +157,7 @@ export default function LearnFlowchartPane({ courseId, level, lesson, onPassed, 
         <FlowchartTerminal
           entries={entries}
           isRunning={isRunning}
-          waitingForInput={waitingForInput}
+          runInfo={runInfo}
           onInput={provideInput}
           emptyText="Run to see output. Check runs the flowchart against the expected result."
         />

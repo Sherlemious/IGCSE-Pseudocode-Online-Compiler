@@ -153,9 +153,14 @@ const KEYWORDS = [
   'PUBLIC', 'PRIVATE', 'NEW', 'SUPER',
 ];
 
+/** Other languages' input and output commands. Near REAL and WHILE in spelling, but never typos of them. */
+export const INPUT_SYNONYMS = '(?:READLINE|READLN|READ|GET|SCANF|SCAN|ACCEPT)';
+const FOREIGN_IO_WORD = new RegExp(`^(?:${INPUT_SYNONYMS}|WRITELINE|WRITELN|WRITE)$`, 'i');
+
 /** If `token` looks like a misspelled keyword, return the closest match. */
 export function nearestKeyword(token: string): string | null {
   const upper = token.toUpperCase();
+  if (FOREIGN_IO_WORD.test(token)) return null;
   // Wrong case of a real keyword (`endfunction` → ENDFUNCTION). An *exact*
   // match is not a typo — the keyword is just in the wrong place (stray closer).
   if (KEYWORDS.includes(upper)) return token === upper ? null : upper;
@@ -172,6 +177,21 @@ export function nearestKeyword(token: string): string | null {
     return best;
   }
   return null;
+}
+
+/** "did you mean X?", or, when the word already is that keyword in other capitals, why it can't stand here. */
+function nearKeywordMessage(token: string, nearest: string, rawMessage: string): string {
+  if (token.toUpperCase() !== nearest) return `"${token}" is not recognised — did you mean ${nearest}?`;
+  if (nearest === 'AND' || nearest === 'OR')
+    return `${nearest} needs a complete condition on both sides, on the same line.\n  Example:\n    IF Age >= 18 ${nearest} Age = 16 THEN`;
+  if (/^(?:THEN|DO|TO|STEP)$/.test(nearest) && isExpressionExpected(rawMessage))
+    return `Something is missing before ${nearest}: a value or a condition goes there.`;
+  if (/^(?:INTEGER|REAL|STRING|CHAR|BOOLEAN|DATE)$/.test(nearest))
+    return (
+      `\`${token}\` can't be used here: ${nearest} is a data type, in capitals or not.\n` +
+      '  Use your variable\'s name instead. A variable can\'t be named after a data type.'
+    );
+  return `\`${token}\` can't be used here: ${nearest} is a pseudocode keyword, in capitals or not.`;
 }
 
 /** True when a message still contains ANTLR jargon students should never see. */
@@ -610,6 +630,28 @@ function forLoopHint(line: string): LineDiagnosis | null {
   }
 
   return null;
+}
+
+/** `i <- 1 TO 10` (no FOR) and `FORcount <- 1 TO 3` (no space after FOR). Shared with the quick fix. */
+export function forWordRewrite(line: string): { glued: boolean; variable: string; next: string } | null {
+  const m = line
+    .trim()
+    .match(/^(FOR(?=[A-Za-z_]))?([A-Za-z_]\w*)\s*(?:<-|←|=(?!=))\s*("?[^\s"]+?)\s*\bTO\s+(.+?)(?:\s+DO|\s*:)?$/i)
+    ?? line.trim().match(/^(FOR(?=[A-Za-z_]))?([A-Za-z_]\w*)\s*(?:<-|←|=(?!=))\s*(-?\d+)TO\s+(.+?)(?:\s+DO|\s*:)?$/i);
+  if (!m || KEYWORDS.includes(m[2].toUpperCase())) return null;
+  return { glued: !!m[1], variable: m[2], next: `FOR ${m[2]} <- ${m[3]} TO ${m[4]}` };
+}
+
+function forWordHint(line: string): LineDiagnosis | null {
+  const fix = forWordRewrite(line);
+  if (!fix) return null;
+  return {
+    category: 'for_missing',
+    detail: fix.glued ? 'no_space' : 'no_for',
+    message:
+      (fix.glued ? 'Put a space after FOR.\n' : 'A counting loop starts with the word FOR.\n') +
+      `  Example:\n    ${clip(fix.next, 60)}\n      OUTPUT ${fix.variable}\n    NEXT ${fix.variable}`,
+  };
 }
 
 /**
@@ -1423,6 +1465,95 @@ function outputSynonymHint(line: string): LineDiagnosis | null {
   };
 }
 
+/** `WRITE "Hi"`, `WRITE(Total)` — but not a variable called Write. */
+function writeHint(line: string): LineDiagnosis | null {
+  const m = line.trim().match(/^(WRITELINE|WRITE)\b\s*(?!<-|←|=|\[|\.)(.*)$/i);
+  if (!m) return null;
+  const items = m[2].replace(/^\((.*)\)$/, '$1').trim();
+  return {
+    category: 'wrong_language_keyword',
+    detail: 'write',
+    message: `Use OUTPUT instead of "${m[1]}" — no brackets needed.\n  Example:\n    OUTPUT ${clip(items || '"Hello"', 60)}`,
+  };
+}
+
+/** `READ x`, `GET Name, Age` → one INPUT line per variable. Shared with the quick fix. */
+export function inputSynonymRewrite(line: string): { word: string; next: string } | null {
+  const m = line.trim().match(new RegExp(`^(${INPUT_SYNONYMS})\\b\\s*(.*)$`, 'i'));
+  if (!m) return null;
+  const names = m[2].replace(/^\((.*)\)$/, '$1').split(',').map((n) => n.trim());
+  if (!names.every((n) => /^[A-Za-z_]\w*(?:\[[^\]]+\])?(?:\.[A-Za-z_]\w*)?$/.test(n))) return null;
+  if (names.some((n) => KEYWORDS.includes(n.toUpperCase()))) return null;
+  return { word: m[1], next: names.map((n) => `INPUT ${n}`).join('\n') };
+}
+
+/** `Read <- 5`, `x <- Write`: READ, WRITE and APPEND are file modes, so they can't be variables. */
+function fileModeNameHint(line: string): LineDiagnosis | null {
+  const m = maskNonCode(line).match(/^\s*(READ|WRITE|APPEND)\s*(?:<-|←|=)|(?:<-|←|=)\s*(READ|WRITE|APPEND)\s*$/i);
+  const word = m?.[1] ?? m?.[2];
+  if (!word) return null;
+  return {
+    category: 'reserved_name',
+    message:
+      `You can't use \`${word}\` as a variable name: ${word.toUpperCase()} is a pseudocode keyword, in capitals or not.\n` +
+      `  Pick another name, such as ${word[0].toUpperCase()}${word.slice(1).toLowerCase()}Value.`,
+  };
+}
+
+function inputSynonymHint(line: string): LineDiagnosis | null {
+  const fix = inputSynonymRewrite(line);
+  const bare = line.trim().match(/^(READLINE|READLN|READ)$/i);
+  if (!fix && !bare) return null;
+  const example = fix ? fix.next.split('\n').map((l) => `    ${l}`).join('\n') : '    INPUT Number';
+  return {
+    category: 'wrong_language_keyword',
+    detail: 'read',
+    message: `Use INPUT instead of "${fix?.word ?? bare![1]}" to read a value.\n  Example:\n${example}`,
+  };
+}
+
+/** `x == 5` — one `=` compares. Runs before the `=`-means-assign message, which says the opposite. */
+function doubleEqualsHint(line: string): LineDiagnosis | null {
+  const code = maskNonCode(line);
+  if (!/(?<![=<>!:])==(?!=)/.test(code)) return null;
+  const fixed = clip(replaceOutsideCode(line, /==/g, () => '=').trim(), 60);
+  if (/^(?:IF|ELSE\s*IF|ELSEIF|WHILE|UNTIL)\b/i.test(line.trim()))
+    return {
+      category: 'equality_operator_double',
+      message: `Compare with one \`=\`, not \`==\`.\n  Example:\n    ${fixed}`,
+    };
+  return {
+    category: 'equality_operator_double',
+    message:
+      'Pseudocode has no `==`.\n' +
+      '  Store a value with `<-`:  Count <- 5\n' +
+      '  Compare with one `=`:     IF Count = 5 THEN',
+  };
+}
+
+/** `i++`, `Total += 5` → `i <- i + 1`, `Total <- Total + 5`. Shared with the quick fix. */
+export function stepOperatorRewrite(line: string): { op: string; next: string } | null {
+  const t = line.trim().replace(/;$/, '').trim();
+  const target = '[A-Za-z_]\\w*(?:\\[[^\\]]+\\])?(?:\\.[A-Za-z_]\\w*)?';
+  const step = t.match(new RegExp(`^(${target})\\s*(\\+\\+|--)$`));
+  if (step) return { op: step[2], next: `${step[1]} <- ${step[1]} ${step[2][0]} 1` };
+  const compound = t.match(new RegExp(`^(${target})\\s*([-+*/])=\\s*(.+)$`));
+  if (!compound) return null;
+  const [, name, op, value] = compound;
+  // `x *= a + b` multiplies the whole right-hand side.
+  const operand = /^(?:[\w.]+|"[^"]*")$/.test(value) ? value : `(${value})`;
+  return { op: `${op}=`, next: `${name} <- ${name} ${op} ${operand}` };
+}
+
+function stepOperatorHint(line: string): LineDiagnosis | null {
+  const fix = stepOperatorRewrite(line);
+  if (!fix) return null;
+  return {
+    category: 'step_operator',
+    message: `Pseudocode has no \`${fix.op}\`. Write the sum out in full.\n  Example:\n    ${clip(fix.next, 60)}`,
+  };
+}
+
 /** `x ** 2` — powers are written with `^`. */
 function powerOperatorHint(line: string): LineDiagnosis | null {
   if (!/\*\*/.test(line)) return null;
@@ -1849,8 +1980,10 @@ function sourceLineHint(sourceLine: string | undefined, ctx?: SourceContext): Li
     functionHeaderHint(sourceLine) ??
     paramTypeHint(sourceLine) ??
     forLoopHint(sourceLine) ??
+    forWordHint(sourceLine) ??
     forDoHint(sourceLine) ??
     returnTypeHint(sourceLine) ??
+    doubleEqualsHint(sourceLine) ??
     reversedCompareHint(sourceLine) ??
     englishCompareHint(sourceLine) ??
     missingOperandHint(sourceLine) ??
@@ -1868,6 +2001,10 @@ function sourceLineHint(sourceLine: string | undefined, ctx?: SourceContext): Li
     inputPromptHint(sourceLine) ??
     setKeywordHint(sourceLine) ??
     outputSynonymHint(sourceLine) ??
+    fileModeNameHint(sourceLine) ??
+    writeHint(sourceLine) ??
+    inputSynonymHint(sourceLine) ??
+    stepOperatorHint(sourceLine) ??
     powerOperatorHint(sourceLine) ??
     typeComparisonHint(sourceLine) ??
     assignmentValueHint(sourceLine) ??
@@ -2151,7 +2288,7 @@ function explainParseError(
       // Casing issue or near-misspelling
       const nearest = nearestKeyword(token);
       if (nearest) {
-        return `"${token}" is not recognised — did you mean ${nearest}?`;
+        return nearKeywordMessage(token, nearest, rawMessage);
       }
 
       // Expecting specific things
@@ -2191,7 +2328,7 @@ function explainParseError(
       if (stray) return stray.message;
 
       const nearest = nearestKeyword(token);
-      if (nearest) return `"${token}" is not recognised — did you mean ${nearest}?`;
+      if (nearest) return nearKeywordMessage(token, nearest, rawMessage);
 
       if (/^[A-Za-z][A-Za-z0-9_]*$/.test(token))
         return (

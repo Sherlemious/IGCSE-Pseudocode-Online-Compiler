@@ -70,6 +70,12 @@ const nextConfig: NextConfig = {
         destination: 'https://pseudocode-compiler.sherlemious.com/:path*',
         permanent: true,
       },
+      // Chat apps pull the closing bracket of "(https://…/)" into the link.
+      {
+        source: '/\\)',
+        destination: '/',
+        permanent: false,
+      },
       {
         source: '/cambridge-o-level-pseudocode',
         destination: '/tutorial',

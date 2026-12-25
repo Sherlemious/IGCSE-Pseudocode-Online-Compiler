@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import ReactMarkdown from 'react-markdown';
 import FlowchartDiagram from '@/modules/flowchart/FlowchartDiagram';
 import remarkGfm from 'remark-gfm';
-import { CodeMirrorEditor, EditorUndoButtons, useEditorHistory } from '@/modules/compiler/editor';
+import { CodeMirrorEditor, EditorUndoButtons, RunStatusLine, TerminalInput, useEditorHistory } from '@/modules/compiler/editor';
 import { useInterpreter } from '@/modules/interpreter/useInterpreter';
 import { captureEvent } from '@/modules/interpreter/analytics';
 import type { OutputEntry } from '@/modules/interpreter';
@@ -113,6 +113,7 @@ export default function ExamWorkspace({ examId, questions, timeLimitMin, started
 
   const {
     entries,
+    runInfo,
     isRunning,
     waitingForInput,
     isStepping,
@@ -130,6 +131,8 @@ export default function ExamWorkspace({ examId, questions, timeLimitMin, started
   } = useInterpreter({ feature: 'exam', examId, questionId: question.questionId });
   const { actionsRef, history, onHistoryChange, undo, redo } = useEditorHistory();
   const cursorLineRef = useRef<number | undefined>(undefined);
+  const lastEntry = entries[entries.length - 1];
+  const liveInput = lastEntry?.kind === 'input' && !lastEntry.submitted ? lastEntry : null;
 
   // Analytics: exam_started once per attempt view.
   useEffect(() => {
@@ -706,7 +709,7 @@ export default function ExamWorkspace({ examId, questions, timeLimitMin, started
                       ))}
                     </div>
                   )}
-                  {entries.map((entry: OutputEntry, i: number) => (
+                  {entries.map((entry: OutputEntry, i: number) => entry === liveInput ? null : (
                     <div
                       key={i}
                       className={
@@ -717,29 +720,20 @@ export default function ExamWorkspace({ examId, questions, timeLimitMin, started
                     </div>
                   ))}
                   {waitingForInput && (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const form = e.target as HTMLFormElement;
-                        const input = form.elements.namedItem('input') as HTMLInputElement;
-                        provideInput(input.value);
-                        input.value = '';
-                      }}
-                      className="flex items-center gap-1 mt-1"
-                    >
-                      <span className="text-info terminal-cursor">{'>'}</span>
-                      <input
-                        name="input"
-                        autoFocus
-                        className="flex-1 bg-transparent text-light-text outline-none caret-primary"
-                        autoComplete="off"
-                      />
-                    </form>
+                    <TerminalInput
+                      variableName={liveInput?.variableName ?? 'Input'}
+                      prompt={liveInput?.prompt}
+                      onSubmit={provideInput}
+                      requestKey={entries.length}
+                    />
                   )}
-                  {entries.length === 0 && !waitingForInput && (
+                  {entries.length === 0 && !isRunning && runInfo.number === 0 && (
                     <div className="text-dark-text/40 text-center py-6">
                       Press <kbd>Ctrl+Enter</kbd> to run
                     </div>
+                  )}
+                  {!isRunning && (
+                    <RunStatusLine runInfo={runInfo} hadError={entries.some((e) => e.kind === 'error')} />
                   )}
                 </div>
               ) : (

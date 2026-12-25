@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import { ArrowRight, Ticket, X } from 'lucide-react';
 import { seriesEnd } from '@/modules/billing/paddle/passes';
+import { closePrompt, openPrompt } from '@/shared/lib/promptGate';
 import { qrSvg } from '@/shared/lib/qrCode';
 import { SITE_URL } from '@/shared/lib/seo';
 
@@ -60,6 +61,7 @@ export function showPassToast(
     }
   }
 
+  openPrompt(NUDGE);
   // The Toaster mounts after OnboardingNudges, so a toast fired on page load would be dropped.
   window.setTimeout(() => {
     capture('nudge_shown', { nudge: NUDGE, source, signed_in: signedIn, qr: Boolean(qr) });
@@ -124,7 +126,13 @@ export function showPassToast(
           </button>
         </div>
       ),
-    { duration: Infinity, position: 'bottom-right', unstyled: true },
+    {
+      duration: Infinity,
+      position: 'bottom-right',
+      unstyled: true,
+      onDismiss: () => closePrompt(NUDGE),
+      onAutoClose: () => closePrompt(NUDGE),
+    },
   );
   }, 1500);
   return true;

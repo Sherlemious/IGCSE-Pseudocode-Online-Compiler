@@ -59,6 +59,21 @@ export interface ErrorInfo {
   fixApplied?: boolean;
 }
 
+/**
+ * What the terminal says about the latest run. Without it a second identical run
+ * looks exactly like nothing happened.
+ */
+export interface RunInfo {
+  /** Runs since the terminal was last cleared; 0 = nothing has run. */
+  number: number;
+  /** Same code as the run before. */
+  unchanged: boolean;
+  /** null while it is still running. */
+  outcome: RunOutcome | null;
+}
+
+const NO_RUN: RunInfo = { number: 0, unchanged: false, outcome: null };
+
 export function useInterpreter(runContext?: RunContext) {
   // Latest run-context, read by capture callbacks without re-creating them.
   const runContextRef = useRef(runContext);
@@ -66,6 +81,7 @@ export function useInterpreter(runContext?: RunContext) {
   const [entries, setEntries] = useState<OutputEntry[]>([]);
   const [isRunning, setIsRunning] = useState(false);
   const [waitingForInput, setWaitingForInput] = useState(false);
+  const [runInfo, setRunInfo] = useState<RunInfo>(NO_RUN);
 
   // Debug state
   const [isStepping, setIsStepping] = useState(false);
@@ -229,6 +245,7 @@ export function useInterpreter(runContext?: RunContext) {
     const m = runMetaRef.current;
     if (!m || m.reported) return;
     m.reported = true;
+    setRunInfo((info) => ({ ...info, outcome }));
     captureRun(
       outcome,
       {
@@ -408,6 +425,8 @@ export function useInterpreter(runContext?: RunContext) {
       const source = normalized.code;
       const runtimeCtx = (line: number | null | undefined) => ({ lines: source.split('\n'), line });
       const prevRun = prevRunRef.current;
+      const unchanged = prevRun?.rawSource === sourceCode;
+      setRunInfo((info) => ({ number: info.number + 1, unchanged: unchanged && info.number > 0, outcome: null }));
       runMetaRef.current = {
         startedAt: performance.now(),
         usedInput: false,
@@ -740,6 +759,7 @@ export function useInterpreter(runContext?: RunContext) {
     traceBuffer.current = [];
     setEntries([]);
     setTraceRows([]);
+    setRunInfo(NO_RUN);
   }, []);
 
   // The student applied the current error's quick fix (the editor already made
@@ -793,6 +813,7 @@ export function useInterpreter(runContext?: RunContext) {
 
   return {
     entries: visibleEntries,
+    runInfo,
     isRunning,
     waitingForInput,
     // Debug

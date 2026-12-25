@@ -751,6 +751,12 @@ textarea:focus-visible {
   animation: run-result-pulse 0.7s ease-out 1;
 }
 
+/* The INPUT box flashes when Run is pressed while the program waits for a value. */
+.input-nudge {
+  --pulse-color: var(--color-info);
+  animation: run-result-pulse 0.7s ease-out 2;
+}
+
 /* Bouncing dots for the "executing" state */
 @keyframes exec-bounce {
 
@@ -974,6 +980,7 @@ button:active > .learn-node {
   .trace-row-in,
   .run-pulse-success,
   .run-pulse-error,
+  .input-nudge,
   .exec-dot,
   .learn-node-current,
   .learn-start-bubble,

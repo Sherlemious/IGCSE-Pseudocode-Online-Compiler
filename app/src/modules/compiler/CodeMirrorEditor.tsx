@@ -97,6 +97,8 @@ interface CodeMirrorEditorProps {
   onRun?: () => void;
   onStop?: () => void;
   isRunning?: boolean;
+  /** Let Ctrl+Enter through while the program is paused on INPUT; `onRun` decides what it means. */
+  canRunWhileWaiting?: boolean;
   readOnly?: boolean;
   debugLine?: number | null;
   errorLine?: number | null;
@@ -138,6 +140,7 @@ const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
   onRun,
   onStop,
   isRunning = false,
+  canRunWhileWaiting = false,
   readOnly = false,
   debugLine = null,
   errorLine = null,
@@ -166,6 +169,7 @@ const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
   const onRunRef = useRef(onRun);
   const onStopRef = useRef(onStop);
   const isRunningRef = useRef(isRunning);
+  const canRunWhileWaitingRef = useRef(canRunWhileWaiting);
   const debugLineRef = useRef(debugLine);
   const errorLineRef = useRef(errorLine);
   const breakpointsRef = useRef(breakpoints);
@@ -191,7 +195,8 @@ const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
 
   useEffect(() => {
     isRunningRef.current = isRunning;
-  }, [isRunning]);
+    canRunWhileWaitingRef.current = canRunWhileWaiting;
+  }, [isRunning, canRunWhileWaiting]);
 
   useEffect(() => {
     onBreakpointToggleRef.current = onBreakpointToggle;
@@ -512,7 +517,7 @@ const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
         key: 'Ctrl-Enter',
         mac: 'Cmd-Enter',
         run: () => {
-          if (!isRunningRef.current && onRunRef.current) {
+          if ((!isRunningRef.current || canRunWhileWaitingRef.current) && onRunRef.current) {
             onRunRef.current();
             return true;
           }

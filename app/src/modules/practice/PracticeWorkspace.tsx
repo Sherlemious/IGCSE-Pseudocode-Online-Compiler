@@ -3,7 +3,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
-import { CodeMirrorEditor, EditorUndoButtons, TraceTable, useEditorHistory } from '@/modules/compiler/editor';
+import { CodeMirrorEditor, EditorUndoButtons, RunStatusLine, TerminalInput, TraceTable, useEditorHistory } from '@/modules/compiler/editor';
 import SplitDivider from '@/shared/ui/SplitDivider';
 import { ConfirmDialog } from '@/shared/ui/Modal';
 import PracticeStartGate from './PracticeStartGate';
@@ -180,7 +180,7 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
 
   /* ── Interpreter ────────────────────────────────────── */
   const {
-    entries, isRunning, waitingForInput,
+    entries, runInfo, isRunning, waitingForInput,
     isStepping, debugLine, debugVariables, errorLine, errorFocusKey, breakpoints,
     errorInfo, noteFixApplied, noteErrorHelp, dismissErrorInfo,
     traceRows, maxTraceRows,
@@ -249,8 +249,6 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
   const [jumpToLine, setJumpToLine] = useState<number | null>(null);
 
   /* ── Input field (for terminal INPUT prompts) ───────── */
-  const [inputValue, setInputValue] = useState('');
-  const inputRef = useRef<HTMLInputElement>(null);
 
   /* ── Autosave ───────────────────────────────────────── */
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -271,11 +269,6 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
       });
     }
   }, [entries, waitingForInput, activeTab]);
-
-  /* ── Auto-focus input ──────────────────────────────── */
-  useEffect(() => {
-    if (waitingForInput && inputRef.current) inputRef.current.focus();
-  }, [waitingForInput]);
 
   /* ── Pull back to Output when input is needed ──────────
      The INPUT field is only rendered in the Output tab, so if the student is on
@@ -458,14 +451,6 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
     if (code === resetTarget) return;
     setResetConfirmOpen(true);
   }, [code, resetTarget]);
-
-  const handleInputSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (waitingForInput) {
-      provideInput(inputValue);
-      setInputValue('');
-    }
-  };
 
   /* ── Keyboard shortcuts ─────────────────────────────── */
   useEffect(() => {
@@ -1022,20 +1007,13 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
               );
             }
             return (
-              <form key={i} onSubmit={handleInputSubmit} className="terminal-line flex items-center gap-2 my-1">
-                <span className="text-info terminal-cursor shrink-0">&gt;</span>
-                <span className="text-dark-text/70 shrink-0">{entry.variableName}:</span>
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={inputValue}
-                  onChange={(e) => setInputValue(e.target.value)}
-                  className="flex-1 bg-transparent border-b border-primary/50
-                    text-info outline-none font-mono py-0.5 px-0.5 focus:border-info"
-                  style={{ fontSize: 'inherit' }}
-                  autoFocus
-                />
-              </form>
+              <TerminalInput
+                key={i}
+                variableName={entry.variableName}
+                prompt={entry.prompt}
+                onSubmit={provideInput}
+                requestKey={i}
+              />
             );
           }
           return null;
@@ -1045,7 +1023,7 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
         {isStepping && entries.length === 0 && (
           <div className="flex items-center gap-2 text-warning">
             <Bug size={14} />
-            <span>Debugging \u2014 use Step or Continue</span>
+            <span>Debugging: use Step or Continue</span>
           </div>
         )}
         {isRunning && !isStepping && !waitingForInput && entries.length === 0 && (
@@ -1058,18 +1036,7 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
             <span>Running&hellip;</span>
           </div>
         )}
-        {!isRunning && entries.length > 0 && (
-          <div
-            className={`terminal-line mt-3 pt-2 border-t border-border/50 text-xs flex items-center gap-1.5 ${
-              entries.some((e) => e.kind === 'error') ? 'text-error/70' : 'text-success/70'
-            }`}
-          >
-            <span className={`inline-block w-1.5 h-1.5 rounded-full ${
-              entries.some((e) => e.kind === 'error') ? 'bg-error/60' : 'bg-success/60'
-            }`} />
-            {entries.some((e) => e.kind === 'error') ? 'Process exited with errors' : 'Process finished'}
-          </div>
-        )}
+        {!isRunning && <RunStatusLine runInfo={runInfo} hadError={entries.some((e) => e.kind === 'error')} />}
         {showRunCheckNudge && (
           <div className="mt-3 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 font-sans">
             <span className="text-xs text-light-text">

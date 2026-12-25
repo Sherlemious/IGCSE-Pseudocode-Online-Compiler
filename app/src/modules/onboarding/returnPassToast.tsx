@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import { ArrowRight, Ticket, X } from 'lucide-react';
 import { captureEvent } from '@/modules/interpreter/analytics';
+import { canShowPrompt, closePrompt, isPhoneViewport, openPrompt } from '@/shared/lib/promptGate';
 import { seriesEnd, studentCheckoutHref, studentCheckoutLabel } from '@/modules/billing/paddle/passes';
 import { RETURN_PASS_SHOWN_KEY, RETURN_RUN_DAYS_KEY, recordPlaygroundRun } from './returnPass';
 
@@ -45,7 +46,7 @@ export function offerReturnPass(opts: { eligible: boolean; signedIn: boolean }):
     /* the ask can still show this once */
   }
 
-  if (!force && (shown || !decision.show || !opts.eligible)) return false;
+  if (!force && (shown || !decision.show || !opts.eligible || !canShowPrompt())) return false;
   try {
     if (!force) localStorage.setItem(RETURN_PASS_SHOWN_KEY, '1');
   } catch {
@@ -64,6 +65,9 @@ export function offerReturnPass(opts: { eligible: boolean; signedIn: boolean }):
     run_days: decision.days.length,
   };
 
+  // It stays up on a desktop; on a phone it covers the output, so it goes by itself.
+  const duration = isPhoneViewport() ? 12_000 : Infinity;
+  openPrompt(NUDGE);
   window.setTimeout(() => {
     captureEvent('nudge_shown', props);
     toast.custom(
@@ -105,7 +109,13 @@ export function offerReturnPass(opts: { eligible: boolean; signedIn: boolean }):
           </button>
         </div>
       ),
-      { duration: Infinity, position: 'bottom-right', unstyled: true },
+      {
+        duration,
+        position: 'bottom-right',
+        unstyled: true,
+        onDismiss: () => closePrompt(NUDGE),
+        onAutoClose: () => closePrompt(NUDGE),
+      },
     );
   }, force ? 0 : 1500);
 

@@ -5,7 +5,10 @@ import dynamic from 'next/dynamic';
 import { Terminal, Trash2, ChevronRight, Bug, ChevronDown, Copy, Check, Table2, Code2, Workflow, Download, AlertTriangle, RefreshCw, Lightbulb } from 'lucide-react';
 import type { OutputEntry, DebugVariable, TraceRow, PseudocodeError } from '@/modules/interpreter/core/types';
 import type { FlowNode, FlowEdge } from '@/modules/interpreter/converters/flowchartConverter';
+import type { RunInfo } from '@/modules/interpreter/useInterpreter';
 import TraceTable from './TraceTable';
+import TerminalInput from './TerminalInput';
+import RunStatusLine from './RunStatusLine';
 import PythonView from './PythonView';
 import PythonLogo from '@/shared/icons/PythonLogo';
 import SplitDivider from '@/shared/ui/SplitDivider';
@@ -163,6 +166,9 @@ const TerminalEntries = React.memo(function TerminalEntries({
 
 interface OutputDisplayProps {
   entries: OutputEntry[];
+  runInfo: RunInfo;
+  /** See TerminalInput. */
+  inputNudgeKey?: number;
   isRunning: boolean;
   waitingForInput: boolean;
   onInputSubmit: (value: string) => void;
@@ -197,6 +203,8 @@ interface OutputDisplayProps {
 
 const OutputDisplay: React.FC<OutputDisplayProps> = ({
   entries,
+  runInfo,
+  inputNudgeKey = 0,
   isRunning,
   waitingForInput,
   onInputSubmit,
@@ -225,8 +233,6 @@ const OutputDisplay: React.FC<OutputDisplayProps> = ({
   onRefreshFlowchart,
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [inputValue, setInputValue] = useState('');
   const [varsExpanded, setVarsExpanded] = useState(true);
   const [copied, setCopied] = useState(false);
   const [expandedErrors, setExpandedErrors] = useState<Set<number>>(new Set());
@@ -274,13 +280,6 @@ const OutputDisplay: React.FC<OutputDisplayProps> = ({
     }
   }, [entries, waitingForInput]);
 
-  // Auto-focus input field
-  useEffect(() => {
-    if (waitingForInput && inputRef.current) {
-      inputRef.current.focus();
-    }
-  }, [waitingForInput]);
-
   // Handle drag for variables panel resize
   const handleVarsDragStart = useCallback(
     (e: React.MouseEvent | React.TouchEvent) => {
@@ -320,14 +319,6 @@ const OutputDisplay: React.FC<OutputDisplayProps> = ({
     },
     [isStepping, varsExpanded]
   );
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (waitingForInput) {
-      onInputSubmit(inputValue);
-      setInputValue('');
-    }
-  };
 
   const handleCopyOutput = () => {
     const text = formatOutputEntries(entries);
@@ -518,15 +509,16 @@ const OutputDisplay: React.FC<OutputDisplayProps> = ({
   };
 
   const renderContent = () => {
-    // Welcome state — no run yet
-    if (!isRunning && entries.length === 0) {
+    // Welcome state — no run yet. A run that printed nothing must not land here:
+    // it looks as if Run did nothing.
+    if (!isRunning && entries.length === 0 && runInfo.number === 0) {
       return (
         <div className="h-full flex flex-col items-center justify-center gap-3 text-dark-text select-none p-4">
           <LogoMark size={52} animate className="text-light-text shrink-0" />
           <LogoWordmark className="text-light-text" />
           <div className="text-xs text-dark-text/40">
             <span className="hidden md:inline">Write code on the left, run with <kbd>Ctrl+Enter</kbd></span>
-            <span className="md:hidden">Write code above, tap Run to execute</span>
+            <span className="md:hidden">Write code above, then tap the green Run button</span>
           </div>
         </div>
       );
@@ -540,7 +532,9 @@ const OutputDisplay: React.FC<OutputDisplayProps> = ({
     const activeInput = last?.kind === 'input' && !last.submitted ? last : null;
 
     return (
+      // Keyed by run, so a repeat of the same result visibly prints again.
       <div
+        key={runInfo.number}
         className="p-4 font-mono"
         style={{
           fontSize: 'var(--editor-font-size)',
@@ -559,26 +553,13 @@ const OutputDisplay: React.FC<OutputDisplayProps> = ({
         />
 
         {activeInput && (
-          <div className="terminal-line flex flex-col my-1">
-            {activeInput.prompt && (
-              <span className="text-primary whitespace-pre-wrap" translate="no">{activeInput.prompt}</span>
-            )}
-            <form onSubmit={handleSubmit} className="flex items-center gap-2">
-              <span className="text-info terminal-cursor shrink-0">&gt;</span>
-              <span className="text-dark-text/70 shrink-0" translate="no">{activeInput.variableName}:</span>
-              <input
-                ref={inputRef}
-                type="text"
-                value={inputValue}
-                onChange={(e) => setInputValue(e.target.value)}
-                className="flex-1 bg-transparent border-b border-primary/50
-                  text-info outline-none font-mono py-0.5 px-0.5
-                  focus:border-info"
-                style={{ fontSize: 'inherit' }}
-                autoFocus
-              />
-            </form>
-          </div>
+          <TerminalInput
+            variableName={activeInput.variableName}
+            prompt={activeInput.prompt}
+            onSubmit={onInputSubmit}
+            requestKey={entries.length}
+            nudgeKey={inputNudgeKey}
+          />
         )}
 
         {/* Stepping indicator */}
@@ -601,17 +582,7 @@ const OutputDisplay: React.FC<OutputDisplayProps> = ({
           </div>
         )}
 
-        {/* Process exit — status-aware so a clean run reads as success */}
-        {!isRunning && entries.length > 0 && (
-          <div
-            className={`terminal-line mt-3 pt-2 border-t border-border/50 text-xs flex items-center gap-1.5 ${
-              hadError ? 'text-error/70' : 'text-success/70'
-            }`}
-          >
-            <span className={`inline-block w-1.5 h-1.5 rounded-full ${hadError ? 'bg-error/60' : 'bg-success/60'}`} />
-            {hadError ? 'Process exited with errors' : 'Process finished'}
-          </div>
-        )}
+        {!isRunning && <RunStatusLine runInfo={runInfo} hadError={hadError} />}
         {!isRunning && entries.length > 0 && !hadError && postRunCta}
       </div>
     );
