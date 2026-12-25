@@ -12,7 +12,7 @@ vi.mock('../repo', () => ({
 vi.mock('@/modules/telemetry/serverCapture', () => ({ captureServerEvent: vi.fn() }));
 vi.mock('./server', () => ({
   getStripe: () => ({
-    prices: { list: async ({ lookup_keys }: { lookup_keys: string[] }) => ({ data: [{ id: `price_${lookup_keys[0]}` }] }) },
+    prices: { list: async ({ lookup_keys }: { lookup_keys: string[] }) => ({ data: lookup_keys.map((key) => ({ id: `price_${key}`, lookup_key: key })) }) },
     checkout: { sessions: { create } },
   }),
 }));

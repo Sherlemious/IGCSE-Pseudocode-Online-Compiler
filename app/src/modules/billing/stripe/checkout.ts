@@ -4,9 +4,9 @@ import { findCheckoutContact, findStripeIds } from '../repo';
 import { verifyPayForToken } from '../parentPay';
 import { badRequest, conflict, forbidden, HttpError } from '@/shared/http/errors';
 import { captureServerEvent } from '@/modules/telemetry/serverCapture';
-import { priceRegionFor } from '../ppp';
 import { regionalPriceKey, resolvePriceKey } from './catalog';
 import { getStripeEnv, siteOrigin } from './env';
+import { chargedRegion } from './region';
 import { getStripe } from './server';
 
 /**
@@ -18,7 +18,7 @@ import { getStripe } from './server';
  * created tax-inclusive (see seedStripe.ts).
  *
  * Region: the browser sends the list price key and the server swaps in the
- * regional one for the buyer's country (`ppp.ts`). A regional key sent by the
+ * regional one for the buyer's country (`region.ts`). A regional key sent by the
  * browser is refused.
  *
  * Everything we need to recognise the buyer later goes in `metadata`, which is
@@ -73,7 +73,7 @@ export async function createCheckout(user: CheckoutUser | null, input: CheckoutI
     throw conflict('You already have a subscription. Change it under Manage subscription.', 'ALREADY_SUBSCRIBED');
   }
 
-  const region = priceRegionFor(input.country);
+  const region = await chargedRegion(input.country);
   const chargedKey = regionalPriceKey(input.priceKey, region);
   const prices = await stripe.prices.list({ lookup_keys: [chargedKey], active: true, limit: 1 });
   const price = prices.data[0];

@@ -5,7 +5,7 @@ import { verifyPayForToken } from '@/modules/billing/parentPay';
 import { findPayForStudent } from '@/modules/billing/repo';
 import { earlyBirdFor, featuredPass, featuredPassOffer } from '@/modules/billing/paddle/passes';
 import { passPriceKey } from '@/modules/billing/stripe/catalog';
-import { priceRegionFor } from '@/modules/billing/ppp';
+import { chargedRegion } from '@/modules/billing/stripe/region';
 import { requestCountry } from '@/shared/http/country';
 import ParentPayClient from '@/modules/billing/ParentPayClient';
 
@@ -37,7 +37,8 @@ export default async function ParentPayPage({ params, searchParams }: Props) {
   const name = firstName(student?.name ?? null);
   const pass = featuredPass();
   // The payer's country, which is also what checkout goes by.
-  const offer = featuredPassOffer(undefined, priceRegionFor(requestCountry(await headers())));
+  const region = await chargedRegion(requestCountry(await headers())).catch(() => 'list' as const);
+  const offer = featuredPassOffer(undefined, region);
   const hasPlan = Boolean(
     student && student.plan !== 'FREE' && (!student.planExpiresAt || student.planExpiresAt > new Date()),
   );
