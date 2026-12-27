@@ -36,7 +36,7 @@ describe('createCheckout', () => {
   it('starts a pass payment for a signed-in student and counts it', async () => {
     await expect(createCheckout(student, { priceKey: 'pass_may_june' })).resolves.toEqual({ url: 'https://checkout.stripe.com/x' });
     expect(sent()).toMatchObject({ mode: 'payment', customer_email: 'ada@example.com', metadata: { app_user_id: 'u1' } });
-    expect(captureServerEvent).toHaveBeenCalledWith('u1', 'checkout_opened', expect.objectContaining({ sku_type: 'session_pass' }));
+    expect(captureServerEvent).toHaveBeenCalledWith('u1', 'checkout_opened', expect.objectContaining({ sku_type: 'session_pass', source: null }));
   });
 
   it('refuses a second subscription but still sells a pass', async () => {

@@ -155,6 +155,7 @@ async function captureCheckoutOpened(
     currency: session.currency ?? null,
     total: session.amount_total ?? null,
     billing_env: getStripeEnv(),
+    source: metadata.from ?? null,
   };
   if (payForId) {
     await captureServerEvent(payForId, 'parent_checkout_opened', base);

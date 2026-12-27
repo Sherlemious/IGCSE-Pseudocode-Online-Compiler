@@ -40,7 +40,7 @@ import { FILE_PREFIX, FILES_CHANGED_EVENT } from '@/modules/interpreter/storage'
 import { AUTOSAVE_DELAY, CLOUD_AUTOSAVE_DELAY, loadSplitPercent } from '@/shared/lib/persist';
 import { ONBOARDING_KEY } from '@/modules/onboarding/constants';
 import { formatOutputEntries } from '@/modules/compiler/formatOutputEntries';
-import { LEARN_FIRST_START_FLAG } from '@/modules/telemetry/experiments';
+import { LEARN_FIRST_START_FLAG, START_CARD_FLAG } from '@/modules/telemetry/experiments';
 import SaveProgramSheet from './SaveProgramSheet';
 import { shouldOfferSessionPass } from '@/modules/billing/paddle/passes';
 import { offerReturnPass } from '@/modules/onboarding/returnPassToast';
@@ -143,6 +143,7 @@ const CompilerPage: React.FC = () => {
   // `learn-first-start` experiment: `pending` until we know whether this is a
   // first visit in the test arm; the tour waits so the two never overlap.
   const [learnFirst, setLearnFirst] = useState<'pending' | 'show' | 'off'>('pending');
+  const [oneScreenStart, setOneScreenStart] = useState(false);
   const hadLocalOnMount = useRef(false);
   const skipCloudHydrate = useRef(false);
   const hydratedRef = useRef(false);
@@ -236,6 +237,8 @@ const CompilerPage: React.FC = () => {
       }
       if (value === undefined) return; // flags not loaded yet
       settled = true;
+      // Read only for people about to see the card, so they are the only ones exposed.
+      if (value === 'test') setOneScreenStart(ph.getFeatureFlag(START_CARD_FLAG) === 'test');
       setLearnFirst(value === 'test' ? 'show' : 'off');
     };
     const timer = setTimeout(() => {
@@ -1032,7 +1035,7 @@ const CompilerPage: React.FC = () => {
       </div>
       <Footer isRunning={isRunning} cursor={cursor} lineCount={lineCount} />
       {learnFirst === 'off' && !cameWithProgram && <OnboardingTour />}
-      {learnFirst === 'show' && <LearnFirstStart onUseCompiler={() => setLearnFirst('off')} />}
+      {learnFirst === 'show' && <LearnFirstStart oneScreen={oneScreenStart} onUseCompiler={() => setLearnFirst('off')} />}
       {showFeedback && (
         <FeedbackSurvey
           onDismiss={() => {
