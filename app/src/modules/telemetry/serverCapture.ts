@@ -18,7 +18,9 @@ export async function captureServerEvent(
         api_key: key,
         event,
         distinct_id: distinctId,
-        properties: { ...properties, $lib: 'paddle-webhook' },
+        // The request comes from our server, so looking up its IP would overwrite the
+        // person's real country with the data centre's.
+        properties: { ...properties, $lib: 'paddle-webhook', $geoip_disable: true },
       }),
       signal: AbortSignal.timeout(2000),
     });
