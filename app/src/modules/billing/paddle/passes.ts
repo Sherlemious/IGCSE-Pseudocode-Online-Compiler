@@ -9,25 +9,16 @@
  *   Oct/Nov   — shown June through November, then it disappears
  *   May/June  — shown September through May; gone once June starts
  *
- * List USD is 33% off the $2/mo rate for the window length (May/June = 10 months
- * from September, Oct/Nov = 6 months from June). Paddle is the source of truth
- * at checkout once price IDs are filled.
+ * A pass is sold as one payment with nothing to cancel, never as a percentage
+ * off paying monthly: how many monthly payments a buyer would make falls every
+ * month, so such a claim goes stale while the pass is still on sale.
+ * Stripe is the source of truth at checkout (`stripe/catalog.ts`).
  *
  * A leftover 1-month **one-time** SKU stays in `PASS_PRICES` so purchases that
  * already happened still grant time; it is no longer listed on /pricing.
  */
 
 import { REGIONAL_STUDENT_PRICES, type PriceRegion } from '../ppp';
-
-export const MONTH_PASS_USD = 2;
-export const SESSION_DISCOUNT = 0.33;
-
-function sessionPrice(months: number): { wasUsd: number; listUsd: number; discountPct: number } {
-  const wasUsd = months * MONTH_PASS_USD;
-  // Every student price ends in .99 (docs/paddle-catalog.md).
-  const listUsd = Number((Math.round(wasUsd * (1 - SESSION_DISCOUNT)) - 0.01).toFixed(2));
-  return { wasUsd, listUsd, discountPct: Math.round(SESSION_DISCOUNT * 100) };
-}
 
 const ZERO_DECIMAL = new Set([
   'BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF',
@@ -67,23 +58,6 @@ export function formatMajor(amount: number, currency: string): string {
   }).format(rounded);
 }
 
-/**
- * Strike price and “% off monthly” from the monthly and session amounts the
- * buyer is actually shown. Months is the window length (May/June 10, Oct/Nov 6).
- * Returns null when the pass is not cheaper than paying monthly.
- */
-export function compareToMonthly(input: {
-  monthlyAmount: number;
-  passAmount: number;
-  months: number;
-}): { wasAmount: number; discountPct: number } | null {
-  const { monthlyAmount, passAmount, months } = input;
-  if (!(monthlyAmount > 0) || !(passAmount >= 0) || !Number.isInteger(months) || months <= 0) return null;
-  const wasAmount = monthlyAmount * months;
-  if (!(wasAmount > passAmount)) return null;
-  return { wasAmount, discountPct: Math.round((1 - passAmount / wasAmount) * 100) };
-}
-
 export type PassKind = 'month' | 'may_june' | 'oct_nov';
 
 export interface PassDef {
@@ -93,9 +67,6 @@ export interface PassDef {
   label: string;
   /** USD price, tax included: what checkout charges. */
   listUsd: number;
-  /** Undiscounted window price (months × $2), for strike-through copy. */
-  wasUsd: number;
-  discountPct: number;
 }
 
 export const MONTH_PASS: PassDef = {
@@ -103,22 +74,20 @@ export const MONTH_PASS: PassDef = {
   tier: 'student-month',
   label: '1-month pass',
   listUsd: 1.99,
-  wasUsd: MONTH_PASS_USD,
-  discountPct: 0,
 };
 
 const MAY_JUNE: PassDef = {
   kind: 'may_june',
   tier: 'student-may-june',
   label: 'May/June session',
-  ...sessionPrice(10),
+  listUsd: 9.99,
 };
 
 const OCT_NOV: PassDef = {
   kind: 'oct_nov',
   tier: 'student-oct-nov',
   label: 'Oct/Nov session',
-  ...sessionPrice(6),
+  listUsd: 7.99,
 };
 
 export const PASS_CATALOG: readonly PassDef[] = [MAY_JUNE, OCT_NOV];
@@ -335,30 +304,20 @@ export function featuredPassOffer(now: Date = new Date(), region: PriceRegion = 
   price: string;
   /** What checkout charges during the current offer. Null once that offer has ended. */
   salePrice: string | null;
-  was: string;
-  perMonth: string;
   until: string;
-  months: number;
-  discountPct: number;
 } | null {
   const pass = featuredPass(now);
   if (!pass || pass.kind === 'month') return null;
   const end = seriesEnd(pass.kind, now);
-  const months = pass.kind === 'may_june' ? 10 : 6;
   const early = earlyBirdFor(pass.kind, now);
   const regional = region === 'list' ? null : REGIONAL_STUDENT_PRICES[region];
   const currency = regional?.currency ?? 'USD';
   const price = regional ? regional.passes[pass.kind] / 100 : pass.listUsd;
-  const was = regional ? (regional.month * months) / 100 : pass.wasUsd;
   const sale = early ? Number((price * (1 - early.percent / 100)).toFixed(2)) : null;
   return {
     price: formatMajor(price, currency),
     salePrice: sale != null ? formatMajor(sale, currency) : null,
-    was: formatMajor(was, currency),
-    perMonth: formatMajor(price / months, currency),
     until: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(end),
-    months,
-    discountPct: regional ? Math.round((1 - price / was) * 100) : pass.discountPct,
   };
 }
 

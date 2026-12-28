@@ -37,12 +37,6 @@ export function PassPriceQuote({ offer }: { offer: Offer }) {
       <span className="text-lg font-semibold">{shown}</span>
       {struck && <span className="ml-2 text-sm text-dark-text line-through">{struck}</span>} once, open until{' '}
       {offer.until}.
-      {!headline && (
-        <span className="text-dark-text">
-          {' '}
-          About {offer.perMonth} a month, {offer.discountPct}% off paying monthly (was {offer.was}).
-        </span>
-      )}
       {earlyLine}
     </p>
   );

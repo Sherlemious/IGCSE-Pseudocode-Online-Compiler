@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   amountFromPaddleTotal,
-  compareToMonthly,
   expiryForPurchase,
   featuredPassKind,
   formatMajor,
@@ -71,26 +70,22 @@ describe('session pass visibility (UTC months)', () => {
 describe('featuredPassOffer', () => {
   it('prices the May/June pass with the exam date', () => {
     expect(featuredPassOffer(utc(2026, 9, 20))).toEqual({
-      price: '$12.99',
-      salePrice: '$9.09',
-      was: '$20',
-      perMonth: '$1.30',
+      price: '$9.99',
+      salePrice: '$6.99',
       until: '30 June 2027',
-      months: 10,
-      discountPct: 33,
     });
   });
 
-  it('uses the regional amounts and the regional monthly price for the comparison', () => {
+  it('uses the regional amounts', () => {
     expect(featuredPassOffer(utc(2026, 11, 1), 'in')).toMatchObject({
-      price: '₹699', salePrice: null, was: '₹990', perMonth: '₹69.90', discountPct: 29,
+      price: '₹499', salePrice: null,
     });
-    expect(featuredPassOffer(utc(2026, 11, 1), 'regional')).toMatchObject({ price: '$7.99', was: '$9.90', discountPct: 19 });
+    expect(featuredPassOffer(utc(2026, 11, 1), 'regional')).toMatchObject({ price: '$4.99' });
   });
 
   it('drops the sale price once the offer has ended', () => {
     expect(featuredPassOffer(utc(2026, 11, 1))?.salePrice).toBeNull();
-    expect(featuredPassOffer(utc(2026, 11, 1))?.price).toBe('$12.99');
+    expect(featuredPassOffer(utc(2026, 11, 1))?.price).toBe('$9.99');
   });
 });
 
@@ -112,12 +107,10 @@ describe('series end dates', () => {
 });
 
 describe('expiryForPurchase', () => {
-  it('prices session passes at 33% off the $2/mo window', () => {
+  it('lists what checkout charges', () => {
     expect(month.listUsd).toBe(1.99);
-    expect(mayJune.listUsd).toBe(12.99);
-    expect(mayJune.wasUsd).toBe(20);
+    expect(mayJune.listUsd).toBe(9.99);
     expect(octNov.listUsd).toBe(7.99);
-    expect(octNov.wasUsd).toBe(12);
   });
 
   it('stacks a 1-month pass onto remaining time', () => {
@@ -145,27 +138,8 @@ describe('expiryForPurchase', () => {
   });
 });
 
-describe('regional session discount', () => {
-  it('uses the prices on screen, not the catalog 33%', () => {
-    expect(compareToMonthly({ monthlyAmount: 2, passAmount: 13, months: 10 })).toEqual({
-      wasAmount: 20,
-      discountPct: 35,
-    });
-    expect(compareToMonthly({ monthlyAmount: 2, passAmount: 8.99, months: 10 })).toEqual({
-      wasAmount: 20,
-      discountPct: 55,
-    });
-    expect(compareToMonthly({ monthlyAmount: 1.5, passAmount: 8.99, months: 10 })).toEqual({
-      wasAmount: 15,
-      discountPct: 40,
-    });
-    expect(compareToMonthly({ monthlyAmount: 2, passAmount: 8, months: 6 })).toEqual({
-      wasAmount: 12,
-      discountPct: 33,
-    });
-  });
-
-  it('reads Paddle minor units and formats the strike price', () => {
+describe('price formatting', () => {
+  it('reads Paddle minor units and formats major amounts', () => {
     expect(amountFromPaddleTotal('899', 'USD')).toBe(8.99);
     expect(amountFromPaddleTotal('14900', 'INR')).toBe(149);
     expect(formatMajor(20, 'USD')).toBe('$20');

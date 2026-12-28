@@ -8,7 +8,7 @@ Tax category: same as existing compiler products (digital / SaaS).
 
 ---
 
-## Live student prices (2026-09-27)
+## Live student prices (May/June pass changed 2026-12-29)
 
 Every student price ends in .99 and is tax-inclusive (`tax_mode: internal`), so the page shows the same figure in every country. India is priced in INR; the other regional countries share one USD override. The Maldives pays list.
 
@@ -18,7 +18,7 @@ Every student price ends in .99 and is tax-inclusive (`tax_mode: internal`), so 
 | Student yearly | $19.99 | $11.99 | ₹999 |
 | 1-month pass | $1.99 | $0.99 | ₹99 |
 | Oct/Nov session | $7.99 | $4.99 | ₹449 |
-| May/June session | $12.99 | $7.99 | ₹699 |
+| May/June session | $9.99 | $4.99 | ₹499 |
 
 Teacher plans (Small class $4/$40, Starter $7.50/$75, Classroom $12/$120, Department $39/$390, School $89/$890) are list price everywhere. The dated sections below record how the catalog was created; amounts there are historical.
 

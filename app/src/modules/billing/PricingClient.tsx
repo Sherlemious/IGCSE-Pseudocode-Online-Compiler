@@ -4,8 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePostHog } from 'posthog-js/react';
 import {
-  MONTH_PASS_USD,
-  compareToMonthly,
   earlyBirdFor,
   formatMajor,
 } from './paddle/passes';
@@ -46,8 +44,6 @@ export interface StudentPassView {
   features: string[];
   priceId: string;
   listUsd: number;
-  wasUsd: number;
-  discountPct: number;
   coversUntil: string;
   featured: boolean;
 }
@@ -455,32 +451,7 @@ export default function PricingClient({
 
   const renderPassCard = (pass: StudentPassView) => {
     const passQuote = pass.priceId ? quotes[pass.priceId] : undefined;
-    const monthQuote = studentMonthly?.monthPriceId
-      ? quotes[studentMonthly.monthPriceId]
-      : undefined;
     const total = passQuote?.formatted;
-    const months = MONTH_PASS_USD > 0 ? Math.round(pass.wasUsd / MONTH_PASS_USD) : 0;
-    const sameCurrency =
-      passQuote?.currency != null && passQuote.currency === monthQuote?.currency;
-    const offer =
-      passQuote?.amount != null && monthQuote?.amount != null && sameCurrency
-        ? compareToMonthly({
-            monthlyAmount: monthQuote.amount,
-            passAmount: passQuote.amount,
-            months,
-          })
-        : null;
-    const localizedAway =
-      passQuote?.amount != null &&
-      (passQuote.currency !== 'USD' || Math.abs(passQuote.amount - pass.listUsd) > 0.02);
-    const quotePending = Boolean(loading && pass.priceId && !passQuote);
-    const discountPct = offer ? offer.discountPct : localizedAway ? 0 : pass.discountPct;
-    // The strike price is the full window (May/June = 10 months). A pass that is
-    // not the one we are leading with can have little of that window left, so
-    // the "% off" line would oversell it.
-    const showDiscount = pass.featured && discountPct > 0;
-    const wasLabel =
-      offer && passQuote?.currency ? formatMajor(offer.wasAmount, passQuote.currency) : usd(pass.wasUsd);
     const isCurrent = Boolean(currentTier) && pass.slug === currentTier;
     const earlyBird = earlyBirdFor(pass.kind);
     // Prices are tax-inclusive, so the percentage of the shown total is what checkout charges.
@@ -488,7 +459,7 @@ export default function PricingClient({
       earlyBird && passQuote?.amount != null && passQuote.currency
         ? formatMajor(passQuote.amount * (1 - earlyBird.percent / 100), passQuote.currency)
         : null;
-    // Shown at once, so the card does not lead with the $13 list price.
+    // Shown at once, so the card does not lead with the list price.
     const catalogSale = earlyBird && !loading
       ? formatMajor(Number((pass.listUsd * (1 - earlyBird.percent / 100)).toFixed(2)), 'USD')
       : null;
@@ -503,10 +474,8 @@ export default function PricingClient({
             <span className="text-3xl font-bold tracking-tight text-light-text">
               {chargePrice ?? total ?? usd(pass.listUsd)}
             </span>
-            {chargePrice ? (
+            {chargePrice && (
               <span className="text-sm text-dark-text line-through">{total ?? usd(pass.listUsd)}</span>
-            ) : (
-              showDiscount && <span className="text-sm text-dark-text line-through">{wasLabel}</span>
             )}
           </>
         )}
@@ -559,7 +528,7 @@ export default function PricingClient({
         ) : (
           pass.featured && (
             <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-primary px-3 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">
-              Best value
+              Covers every paper
             </span>
           )
         )}
@@ -568,7 +537,6 @@ export default function PricingClient({
         <div className="mt-5 flex items-baseline gap-2">{price}</div>
         <p className="mt-1 text-xs text-dark-text">
           One-time · covers until {formatUntil(pass.coversUntil)}
-          {!quotePending && showDiscount ? ` · ${discountPct}% less than paying monthly` : ''}
         </p>
         {earlyBird && !isCurrent && (
           <p className="mt-3 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs text-success">

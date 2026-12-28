@@ -37,7 +37,7 @@ export const TIER_PRICES_USD_CENTS: Record<string, TierPrice> = {
 /** One-time session passes, student-only. */
 export const PASS_PRICES_USD_CENTS: Record<PassKind, number> = {
   month: 199,
-  may_june: 1299,
+  may_june: 999,
   oct_nov: 799,
 };
 

@@ -56,6 +56,6 @@ export interface RegionalStudentPrices {
  * change here run `npx tsx prisma/seedStripe.ts`, once per Stripe mode.
  */
 export const REGIONAL_STUDENT_PRICES: Record<Exclude<PriceRegion, 'list'>, RegionalStudentPrices> = {
-  regional: { currency: 'USD', month: 99, year: 1199, passes: { month: 99, may_june: 799, oct_nov: 499 } },
-  in: { currency: 'INR', month: 9900, year: 99900, passes: { month: 9900, may_june: 69900, oct_nov: 44900 } },
+  regional: { currency: 'USD', month: 99, year: 1199, passes: { month: 99, may_june: 499, oct_nov: 499 } },
+  in: { currency: 'INR', month: 9900, year: 99900, passes: { month: 9900, may_june: 49900, oct_nov: 44900 } },
 };

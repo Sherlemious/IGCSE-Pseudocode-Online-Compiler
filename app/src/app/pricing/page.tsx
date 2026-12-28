@@ -99,8 +99,6 @@ export default function PricingPage() {
         features: copy.features,
         priceId: passPriceKey(pass.kind),
         listUsd: pass.listUsd,
-        wasUsd: pass.wasUsd,
-        discountPct: pass.discountPct,
         coversUntil: expiryForPurchase(pass, { now }).toISOString(),
         featured: pass.kind === featuredKind,
       };

@@ -9,6 +9,7 @@ import {
   TIER_PRICES_USD_CENTS,
 } from './catalog';
 import { stripeEnvForKey } from './env';
+import { PASS_CATALOG } from '../paddle/passes';
 import { TIER_TO_PLAN } from '../paddle/plan';
 import { priceRegionFor, REGIONAL_STUDENT_PRICES } from '../ppp';
 
@@ -57,6 +58,10 @@ describe('catalog', () => {
     const all = allCatalogPrices();
     expect(new Set(all.map((p) => p.key)).size).toBe(all.length);
     for (const p of all) expect(Number.isInteger(p.amount) && p.amount > 0, p.key).toBe(true);
+  });
+
+  it('shows the pass price that is charged', () => {
+    for (const pass of PASS_CATALOG) expect(Math.round(pass.listUsd * 100), pass.kind).toBe(PASS_PRICES_USD_CENTS[pass.kind]);
   });
 
   it('keeps student prices under the teacher entry price', () => {
