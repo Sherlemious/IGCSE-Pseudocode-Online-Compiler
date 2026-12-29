@@ -131,6 +131,8 @@ interface CodeMirrorEditorProps {
    * editor so undo from the previous buffer cannot land on this one.
    */
   historyScope?: string;
+  /** Never suggest keywords, whatever the student's setting (exam conditions). */
+  noSuggestions?: boolean;
 }
 
 const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
@@ -160,8 +162,10 @@ const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
   actionsRef,
   onHistoryChange,
   historyScope = 'default',
+  noSuggestions = false,
 }) => {
-  const { fontSize, dyslexicFont, fontLigatures, autocomplete, autoIndent } = useTheme();
+  const { fontSize, dyslexicFont, fontLigatures, autocomplete: autocompleteSetting, autoIndent } = useTheme();
+  const autocomplete = autocompleteSetting && !noSuggestions;
   const editorRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);

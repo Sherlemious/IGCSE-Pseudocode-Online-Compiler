@@ -48,6 +48,15 @@ function forcedArm(): EditorQuestionArm | null {
   }
 }
 
+/** This browser is in the test, in either half. */
+export function inEditorQuestionTest(): boolean {
+  try {
+    return localStorage.getItem(RECORD_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 function saveRecord(record: EditorQuestionRecord): void {
   try {
     localStorage.setItem(RECORD_KEY, JSON.stringify(record));

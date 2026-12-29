@@ -9,6 +9,7 @@ import { getPublicQuestion, getQuestionCatalog } from '@/shared/lib/catalogCache
 import PracticeQuestionPane from '@/modules/practice/PracticeQuestionPane';
 import PassMarkSample from '@/modules/billing/PassMarkSample';
 import { isMarkable } from '@/modules/practice/examMarking/markSchemes';
+import ExamModeHide from '@/modules/practice/ExamModeHide';
 import HintsPanel from '@/modules/practice/HintsPanel';
 import SolutionPanel from '@/modules/practice/SolutionPanel';
 import FlowchartDiagram from '@/modules/flowchart/FlowchartDiagram';
@@ -347,8 +348,10 @@ export default async function QuestionPage({ params }: Props) {
         )}
 
         {/* Hints & Solution panels */}
-        <HintsPanel questionId={question.id} />
-        <SolutionPanel questionId={question.id} showFlowchart={drawsFlowchart} />
+        <ExamModeHide questionId={question.id}>
+          <HintsPanel questionId={question.id} />
+          <SolutionPanel questionId={question.id} showFlowchart={drawsFlowchart} />
+        </ExamModeHide>
 
         {related.length > 0 && (
           <nav aria-label="More practice questions" className="mt-8 pt-4 border-t border-border">

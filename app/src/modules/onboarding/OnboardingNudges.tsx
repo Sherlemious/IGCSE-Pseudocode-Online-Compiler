@@ -52,7 +52,7 @@ import { captureEvent } from '@/modules/interpreter/analytics';
 import { PARTNERS, partnerOutHref } from '@/modules/partners/partners';
 import { authHref } from '@/modules/auth/callback';
 import { FLOWCHART_VISITED_KEY } from '@/modules/flowchart/constants';
-import { canShowPrompt, closePrompt, isPhoneViewport, openPrompt } from '@/shared/lib/promptGate';
+import { canShowPrompt, closePrompt, isPhoneViewport, openPrompt, PROMPTS_OFF_EVENT } from '@/shared/lib/promptGate';
 import NudgeCard from './NudgeCard';
 import ExamNudgeCard from './ExamNudgeCard';
 import SittingCard from './SittingCard';
@@ -164,7 +164,10 @@ export default function OnboardingNudges() {
       openPrompt(SLOT);
       markShown(key);
       ph?.capture('nudge_shown', { nudge: key });
-      setTimeout(() => setActiveNudge(key), delay);
+      // Still wanted: an exam may have started during the delay.
+      setTimeout(() => {
+        if (cardUp.current) setActiveNudge(key);
+      }, delay);
     },
     [markShown, ph],
   );
@@ -200,6 +203,15 @@ export default function OnboardingNudges() {
     },
     [ph, capture],
   );
+
+  useEffect(() => {
+    const hide = () => {
+      cardUp.current = false;
+      setActiveNudge(null);
+    };
+    window.addEventListener(PROMPTS_OFF_EVENT, hide);
+    return () => window.removeEventListener(PROMPTS_OFF_EVENT, hide);
+  }, []);
 
   // Moving onto a quiet page hides a card that's already up.
   useEffect(() => {

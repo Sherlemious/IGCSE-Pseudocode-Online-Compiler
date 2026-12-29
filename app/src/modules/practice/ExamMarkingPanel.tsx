@@ -29,18 +29,18 @@ export default function ExamMarkingPanel({
   questionId,
   code,
   signedIn,
-  autoMark = false,
+  autoMark = null,
   onAutoMarkHandled,
 }: {
   questionId: string;
   code: string;
   signedIn: boolean;
   /**
-   * Set by the toolbar's "Mark like an examiner" button: mark as soon as this
-   * panel is showing. The Results tab mounts it only when opened, so the request
+   * Set by the toolbar's "Mark like an examiner" button, or at the end of an
+   * answer under exam conditions: mark as soon as this panel is showing. The Results tab mounts it only when opened, so the request
    * lives in the workspace and is cleared through `onAutoMarkHandled`.
    */
-  autoMark?: boolean;
+  autoMark?: 'toolbar' | 'exam' | null;
   onAutoMarkHandled?: () => void;
 }) {
   const [state, setState] = useState<'idle' | 'marking'>('idle');
@@ -51,7 +51,11 @@ export default function ExamMarkingPanel({
   // PostHog decides who sees it; the route checks the same flag again.
   const enabled = useHydratedFlag(EXAM_MARKING_FLAG);
 
-  const mark = async (from: 'results' | 'toolbar' = 'results') => {
+  // A second request for the same answer would use up another marking.
+  const inFlight = useRef(false);
+  const mark = async (from: 'results' | 'toolbar' | 'exam' = 'results') => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setState('marking');
     setError(null);
     captureEvent('exam_marking_clicked', { question_id: questionId, source: from });
@@ -90,6 +94,7 @@ export default function ExamMarkingPanel({
     } catch {
       setError({ message: "Couldn't mark this right now.", kind: 'plain' });
     } finally {
+      inFlight.current = false;
       setState('idle');
     }
   };
@@ -103,7 +108,7 @@ export default function ExamMarkingPanel({
   useEffect(() => {
     if (!autoMark || enabled === undefined) return;
     onAutoMarkHandled?.();
-    if (enabled && signedIn && code.trim()) void markRef.current('toolbar');
+    if (enabled && signedIn && code.trim()) void markRef.current(autoMark);
   }, [autoMark, enabled, signedIn, code, onAutoMarkHandled]);
 
   if (!enabled) return null;

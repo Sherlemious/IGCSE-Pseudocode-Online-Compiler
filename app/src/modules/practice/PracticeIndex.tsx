@@ -12,6 +12,7 @@ import { PracticeToolbar } from './PracticeToolbar';
 import { useShallowPracticeUrl } from './useShallowPracticeUrl';
 import SolveCountChip from './SolveCountChip';
 import StartHereCard from './StartHereCard';
+import MorePractice from './MorePractice';
 import AssignToClassButton from '@/modules/classes/AssignToClass';
 import { useOwnedClasses } from '@/modules/classes/useOwnedClasses';
 import { recommendNextQuestion } from './practiceNext';
@@ -350,6 +351,16 @@ export default function PracticeIndex({
                     kind={totalSolved === 0 ? 'first' : 'next'}
                     reason={nextPick?.reason}
                     firstTryRate={statsForNext.get(nextQuestion.id)?.firstTryRate ?? null}
+                  />
+                )}
+
+                {/* Someone sent here for one easy question sees only that. */}
+                {practiceQuery.from !== 'playground_practice' && (
+                  <MorePractice
+                    questions={questions}
+                    solved={(id) => progressMap.get(id)?.status === 'SOLVED'}
+                    hasFullAccess={hasFullAccess}
+                    examMarkingOn={examMarkingOn === true}
                   />
                 )}
 

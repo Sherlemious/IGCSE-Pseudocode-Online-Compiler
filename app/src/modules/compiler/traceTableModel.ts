@@ -32,6 +32,9 @@ export function isOpaqueTraceType(type: string): boolean {
 export interface ExamTraceRow {
   cells: Record<string, string>;
   output?: string;
+  /** Source line behind each value: column name → line. */
+  lines: Record<string, number>;
+  outputLine?: number;
 }
 
 export interface ExamTraceTable {
@@ -51,10 +54,10 @@ export function examTraceTable(rows: TraceRow[]): ExamTraceTable {
   const columns: string[] = [];
   const seen = new Set<string>();
   const out: ExamTraceRow[] = [];
-  let current: ExamTraceRow = { cells: {} };
+  let current: ExamTraceRow = { cells: {}, lines: {} };
   const flush = () => {
     if (Object.keys(current.cells).length > 0 || current.output !== undefined) out.push(current);
-    current = { cells: {} };
+    current = { cells: {}, lines: {} };
   };
   for (const row of rows) {
     for (const w of row.writes ?? []) {
@@ -65,10 +68,12 @@ export function examTraceTable(rows: TraceRow[]): ExamTraceTable {
       }
       if (w.name in current.cells) flush();
       current.cells[w.name] = formatTraceVar(w.value, w.type);
+      current.lines[w.name] = row.line;
     }
     for (const line of row.output) {
       if (current.output !== undefined) flush();
       current.output = line;
+      current.outputLine = row.line;
     }
   }
   flush();

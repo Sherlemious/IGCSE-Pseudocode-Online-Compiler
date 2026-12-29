@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect } from 'react';
-import { LayoutTemplate, PenLine, ArrowRight, CornerDownLeft, Info } from 'lucide-react';
+import { LayoutTemplate, PenLine, ArrowRight, CornerDownLeft, Info, Timer } from 'lucide-react';
+import { EXAM_MARKS, EXAM_MINUTES } from './examMode';
 
 type StartMode = 'template' | 'scratch';
 
@@ -11,11 +12,15 @@ interface Props {
   onChoose: (mode: StartMode) => void;
   /** When the gate was re-opened from an existing session, allow backing out. */
   onCancel?: () => void;
+  /** 15-mark questions: offer exam conditions as a third start. */
+  onExam?: () => void;
+  /** A dialog is open on top, so the keys belong to it. */
+  paused?: boolean;
 }
 
 const SCRATCH_LINE_WIDTHS = ['72%', '46%', '61%', '33%'];
 
-export default function PracticeStartGate({ starterCode, hasExistingWork, onChoose, onCancel }: Props) {
+export default function PracticeStartGate({ starterCode, hasExistingWork, onChoose, onCancel, onExam, paused = false }: Props) {
   // First few meaningful lines of the scaffold, for the template preview.
   const preview = (() => {
     const lines = starterCode.replace(/\r/g, '').split('\n');
@@ -25,6 +30,7 @@ export default function PracticeStartGate({ starterCode, hasExistingWork, onChoo
 
   // Keyboard: 1 → template, 2 → scratch, Enter → recommended (template), Esc → cancel.
   useEffect(() => {
+    if (paused) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === '1') { e.preventDefault(); onChoose('template'); }
       else if (e.key === '2') { e.preventDefault(); onChoose('scratch'); }
@@ -33,7 +39,7 @@ export default function PracticeStartGate({ starterCode, hasExistingWork, onChoo
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onChoose, onCancel]);
+  }, [onChoose, onCancel, paused]);
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-background bg-dot-grid relative scrollbar-pretty">
@@ -134,7 +140,7 @@ export default function PracticeStartGate({ starterCode, hasExistingWork, onChoo
               </div>
               <h3 className="text-sm font-semibold text-light-text mb-1">Start from scratch</h3>
               <p className="text-xs text-dark-text leading-relaxed mb-3">
-                An empty editor. Plan and write the whole solution yourself — closest to real exam conditions.
+                An empty editor. Plan and write the whole solution yourself.
               </p>
 
               {/* Empty-canvas motif */}
@@ -162,6 +168,23 @@ export default function PracticeStartGate({ starterCode, hasExistingWork, onChoo
               </div>
             </button>
           </div>
+
+          {onExam && (
+            <button
+              type="button"
+              onClick={onExam}
+              className="group mt-4 flex w-full items-center gap-3 rounded-2xl border border-border bg-surface px-5 py-3.5 text-left transition-colors hover:border-primary/45"
+            >
+              <Timer size={18} className="shrink-0 text-primary" aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-light-text">Exam conditions</span>
+                <span className="block text-xs text-dark-text">
+                  {EXAM_MINUTES} minutes without Run or hints, then marked out of {EXAM_MARKS}.
+                </span>
+              </span>
+              <ArrowRight size={14} className="shrink-0 text-dark-text transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+            </button>
+          )}
 
           {/* Footer */}
           <div className="mt-6 flex flex-col items-center gap-3 animate-fade-in" style={{ animationDelay: '210ms' }}>

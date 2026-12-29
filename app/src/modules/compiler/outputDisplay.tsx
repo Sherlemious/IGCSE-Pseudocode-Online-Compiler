@@ -7,6 +7,7 @@ import type { OutputEntry, DebugVariable, TraceRow, PseudocodeError } from '@/mo
 import type { FlowNode, FlowEdge } from '@/modules/interpreter/converters/flowchartConverter';
 import type { RunInfo } from '@/modules/interpreter/useInterpreter';
 import TraceTable from './TraceTable';
+import type { TraceProgram } from './tracePracticeDraft';
 import TerminalInput from './TerminalInput';
 import RunStatusLine from './RunStatusLine';
 import PythonView from './PythonView';
@@ -183,6 +184,10 @@ interface OutputDisplayProps {
   onApplyFix?: () => void;
   traceRows?: TraceRow[];
   maxTraceRows?: number;
+  /** Offers "Try it yourself" on the Trace tab. */
+  traceProgram?: TraceProgram;
+  /** Shown in an empty terminal, above the usual hint. */
+  emptyExtra?: React.ReactNode;
   activeTab?: OutputTab;
   onTabChange?: (tab: OutputTab) => void;
   pythonCode?: string;
@@ -217,6 +222,8 @@ const OutputDisplay: React.FC<OutputDisplayProps> = ({
   onApplyFix,
   traceRows = [],
   maxTraceRows = 1000,
+  traceProgram,
+  emptyExtra,
   activeTab = 'terminal',
   onTabChange,
   pythonCode = '',
@@ -512,6 +519,7 @@ const OutputDisplay: React.FC<OutputDisplayProps> = ({
     // Welcome state — no run yet. A run that printed nothing must not land here:
     // it looks as if Run did nothing.
     if (!isRunning && entries.length === 0 && runInfo.number === 0) {
+      if (emptyExtra) return <div className="p-4">{emptyExtra}</div>;
       return (
         <div className="h-full flex flex-col items-center justify-center gap-3 text-dark-text select-none p-4">
           <LogoMark size={52} animate className="text-light-text shrink-0" />
@@ -744,7 +752,7 @@ const OutputDisplay: React.FC<OutputDisplayProps> = ({
         </div>
       ) : activeTab === 'trace' ? (
         <div className="flex-1 min-h-0 bg-background overflow-auto scrollbar-pretty">
-          <TraceTable rows={traceRows} maxRows={maxTraceRows} isLive={isRunning || isStepping} />
+          <TraceTable rows={traceRows} maxRows={maxTraceRows} isLive={isRunning || isStepping} program={traceProgram} />
         </div>
       ) : (
         <div ref={varsContainerRef} className="flex-1 min-h-0 flex flex-col overflow-hidden">

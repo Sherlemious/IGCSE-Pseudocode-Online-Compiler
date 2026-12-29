@@ -3,7 +3,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
-import { CodeMirrorEditor, EditorUndoButtons, RunStatusLine, TerminalInput, TraceTable, useEditorHistory } from '@/modules/compiler/editor';
+import { CodeMirrorEditor, EditorUndoButtons, RunStatusLine, TerminalInput, TraceTable, traceProgram, useEditorHistory } from '@/modules/compiler/editor';
 import SplitDivider from '@/shared/ui/SplitDivider';
 import { ConfirmDialog } from '@/shared/ui/Modal';
 import PracticeStartGate from './PracticeStartGate';
@@ -14,6 +14,9 @@ import { findQuickFix } from '@/modules/interpreter/quickFix';
 import { diagnoseOutput } from './outputDiagnosis';
 import { PRACTICE_CHECK_HELP_FLAG, usePracticeVariant } from './practiceCoach';
 import ExamMarkingPanel from './ExamMarkingPanel';
+import { ExamClock, ExamModeDialogs, EarlierAnswerBar } from './ExamModeParts';
+import { readExamSession } from './examMode';
+import { useExamMode } from './useExamMode';
 import { useHydratedFlag } from '@/modules/telemetry/useHydratedFlag';
 import { EXAM_MARKING_FLAG } from '@/modules/billing/featureFlags';
 import { suggestLearnPath } from '@/modules/learn/learnNudge';
@@ -44,6 +47,7 @@ import {
   Lightbulb,
   BookOpen,
   FileText,
+  Timer,
   LayoutTemplate,
   PenLine,
   Flame,
@@ -130,7 +134,12 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
       try { return localStorage.getItem(MODE_KEY(questionId)) as StartMode | null; } catch { return null; }
     })();
 
-    if (savedCode) {
+    const exam = readExamSession(questionId);
+    if (exam && !exam.finished) {
+      // Reloaded under exam conditions: this attempt, not the saved answer.
+      setCode(localCode ?? '');
+      setMode('scratch');
+    } else if (savedCode) {
       // Server-saved progress → continue where they left off.
       setCode(savedCode);
       setMode(storedMode ?? 'template');
@@ -239,14 +248,19 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
   // under the test results only, and nobody opened it. The panel picks the
   // request up when the Results tab shows it.
   const examMarkingOn = useHydratedFlag(EXAM_MARKING_FLAG);
-  const [pendingMark, setPendingMark] = useState(false);
-  const clearPendingMark = useCallback(() => setPendingMark(false), []);
+  const [pendingMark, setPendingMark] = useState<'toolbar' | 'exam' | null>(null);
+  const clearPendingMark = useCallback(() => setPendingMark(null), []);
   const requestExamMarking = () => {
     setActiveTab('results');
     setMobileView('output');
-    setPendingMark(true);
+    setPendingMark('toolbar');
   };
   const [jumpToLine, setJumpToLine] = useState<number | null>(null);
+  const exam = useExamMode(questionId, examMarking && examMarkingOn === true);
+  const examOn = exam.on;
+  // After an exam the marking is what they came for: it goes above the tests, and no toast covers it.
+  const [markFirst, setMarkFirst] = useState(false);
+  const markFirstRef = useRef(false);
 
   /* ── Input field (for terminal INPUT prompts) ───────── */
 
@@ -303,12 +317,12 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
 
   /* ── Handlers ───────────────────────────────────────── */
   const handleRun = useCallback(async () => {
-    if (!code.trim() || isRunning) return;
+    if (!code.trim() || isRunning || examOn) return;
     setGradeFix(null);
     setActiveTab('output');
     setMobileView('output');
     await run(code, { cursorLine: cursorLineRef.current });
-  }, [code, isRunning, run]);
+  }, [code, isRunning, run, examOn]);
 
   const handleDebug = useCallback(async () => {
     if (!code.trim() || isRunning) return;
@@ -396,7 +410,7 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
         if (day.extended) {
           captureEvent('practice_streak_extended', { question_id: questionId, streak: day.streak });
         }
-        setTimeout(() => suggestLearnPath('practice'), 1200);
+        if (!markFirstRef.current) setTimeout(() => suggestLearnPath('practice'), 1200);
       }
       window.dispatchEvent(new CustomEvent('practice:graded', {
         detail: {
@@ -457,7 +471,7 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'Enter') {
         e.preventDefault();
-        attemptGrade();
+        if (!examOn) attemptGrade();
       } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
         handleRun();
@@ -465,7 +479,7 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleRun, attemptGrade]);
+  }, [handleRun, attemptGrade, examOn]);
 
   /* ── Vertical resize drag ──────────────────────────── */
   const handleDragStart = useCallback((e: React.MouseEvent | React.TouchEvent) => {
@@ -512,6 +526,55 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
     return () => window.removeEventListener('resize', update);
   }, []);
 
+  /* ── Exam conditions ────────────────────────────────── */
+  // Written straight away, not after the autosave delay: a reload must find it.
+  const replaceCode = (next: string) => {
+    setCode(next);
+    try { localStorage.setItem(STORAGE_KEY(questionId), next); } catch { /* full */ }
+  };
+  const hasOwnWork = code.trim() !== '' && code.trim() !== starterCode.trim();
+  const startExam = () => {
+    toast.dismiss();
+    stop();
+    clearEntries();
+    dismissErrorInfo();
+    setGradeResponse(null);
+    setGradeFix(null);
+    setGradingError(null);
+    setMobileView('editor');
+    exam.start(hasOwnWork ? code : '');
+    prevModeRef.current = null;
+    setMode('scratch');
+    replaceCode('');
+  };
+  const leaveExam = () => {
+    const before = exam.leave();
+    let chosen: StartMode | null = null;
+    try { chosen = localStorage.getItem(MODE_KEY(questionId)) as StartMode | null; } catch { /* unavailable */ }
+    replaceCode(before || (chosen !== 'scratch' && hasTemplate ? starterCode : ''));
+    // Started from the chooser: back to it.
+    setMode(chosen ?? (before || !hasTemplate ? 'scratch' : null));
+  };
+  const finishExam = () => {
+    exam.finish();
+    setPendingMark('exam');
+    markFirstRef.current = true;
+    setMarkFirst(true);
+    attemptGrade();
+  };
+  const examDialogs = (
+    <ExamModeDialogs
+      questionId={questionId}
+      dialog={exam.dialog}
+      signedIn={authStatus === 'authenticated'}
+      hasWork={examOn ? !!exam.session?.previousCode : hasOwnWork}
+      onStart={startExam}
+      onLeave={leaveExam}
+      onClose={() => exam.setDialog(null)}
+    />
+  );
+  const canStartExam = examMarking && examMarkingOn === true && !examOn;
+
   /* ── Render ─────────────────────────────────────────── */
   // Resolving local progress (client-only) — brief, avoids flashing the wrong pane.
   if (!ready) {
@@ -525,12 +588,17 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
   // Fresh question with a scaffold available → let the student choose how to begin.
   if (mode === null) {
     return (
-      <PracticeStartGate
-        starterCode={starterCode}
-        hasExistingWork={code.trim() !== '' && code !== starterCode}
-        onChoose={chooseMode}
-        onCancel={prevModeRef.current ? cancelGate : undefined}
-      />
+      <>
+        <PracticeStartGate
+          starterCode={starterCode}
+          hasExistingWork={code.trim() !== '' && code !== starterCode}
+          onChoose={chooseMode}
+          onCancel={prevModeRef.current ? cancelGate : undefined}
+          onExam={canStartExam ? () => exam.setDialog('start') : undefined}
+          paused={exam.dialog !== null}
+        />
+        {examDialogs}
+      </>
     );
   }
 
@@ -540,7 +608,7 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
       <div className="h-9 bg-surface border-b border-border flex items-center justify-between px-2 shrink-0">
         {/* Left: start-mode chip + reset */}
         <div className="flex items-center gap-1">
-          {hasTemplate && (
+          {hasTemplate && !examOn && (
             <>
               <button
                 onClick={reopenGate}
@@ -564,6 +632,8 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
             onRedo={redo}
             disabled={busy}
           />
+          {examOn && exam.session && <ExamClock startedAt={exam.session.startedAt} />}
+          {!examOn && (
           <button
             onClick={handleReset}
             disabled={busy || code === resetTarget}
@@ -574,9 +644,42 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
             <RotateCcw className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">{mode === 'scratch' ? 'Clear' : 'Reset'}</span>
           </button>
+          )}
+          {canStartExam && (
+            <button
+              onClick={() => exam.setDialog('start')}
+              disabled={busy}
+              // On phones the start chooser offers it: the toolbar is full.
+              className={`${hasTemplate ? 'hidden sm:flex' : 'flex'} items-center gap-1.5 whitespace-nowrap px-2 py-1 text-xs text-dark-text hover:text-light-text
+                hover:bg-background rounded transition-colors disabled:opacity-30 disabled:pointer-events-none`}
+              title="Write this answer under exam conditions"
+              aria-label="Exam conditions"
+            >
+              <Timer className="h-3.5 w-3.5" />
+              <span className="hidden 2xl:inline">Exam conditions</span>
+            </button>
+          )}
         </div>
 
         {/* Right: execution + grade controls */}
+        {examOn ? (
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => exam.setDialog('leave')}
+              className="rounded px-2 py-1 text-xs text-dark-text transition-colors hover:bg-background hover:text-light-text"
+            >
+              Leave
+            </button>
+            <button
+              onClick={finishExam}
+              disabled={!code.trim()}
+              className="whitespace-nowrap rounded bg-primary px-3 py-1 text-xs font-semibold text-on-primary transition-colors
+                hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Finish and mark it
+            </button>
+          </div>
+        ) : (
         <div className="flex items-center gap-0.5">
           {/* Debug step/continue controls */}
           {isStepping && (
@@ -662,21 +765,32 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
             <button
               onClick={requestExamMarking}
               disabled={busy || !code.trim()}
-              className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2 py-1 text-xs font-medium rounded sm:px-3
                 border border-primary/40 text-light-text hover:bg-primary/10 transition-colors
                 disabled:opacity-50 disabled:cursor-not-allowed"
               title="See what a Paper 2 examiner would give this answer, out of 15"
             >
               <GraduationCap className="h-3.5 w-3.5 text-primary" />
-              <span className="hidden sm:inline">Mark like an examiner</span>
-              <span className="sm:hidden">Mark /15</span>
+              <span className="hidden 2xl:inline">Mark like an examiner</span>
+              <span className="2xl:hidden">Mark /15</span>
             </button>
           )}
         </div>
+        )}
       </div>
 
+      {exam.session?.finished && (
+        <EarlierAnswerBar
+          onRestore={() => {
+            replaceCode(exam.session?.previousCode ?? '');
+            exam.dropEarlier();
+          }}
+          onDrop={exam.dropEarlier}
+        />
+      )}
+
       {/* ── Mobile tab switcher ──────────────────────── */}
-      <div className="lg:hidden flex shrink-0 border-b border-border bg-surface">
+      <div className={`${examOn ? 'hidden' : 'flex lg:hidden'} shrink-0 border-b border-border bg-surface`}>
         <button
           onClick={() => setMobileView('editor')}
           className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium transition-colors ${
@@ -707,7 +821,7 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
         {/* Editor */}
         <div
           className={mobileView === 'output' ? 'hidden lg:flex min-h-0 overflow-hidden' : 'flex min-h-0 overflow-hidden'}
-          style={isDesktop ? { flex: `0 0 ${splitPercent}%` } : { flex: '1' }}
+          style={isDesktop && !examOn ? { flex: `0 0 ${splitPercent}%` } : { flex: '1' }}
         >
           <CodeMirrorEditor
             value={code}
@@ -718,14 +832,15 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
             isRunning={busy}
             readOnly={isStepping}
             debugLine={debugLine}
-            errorLine={errorLine}
+            errorLine={examOn ? null : errorLine}
             errorFocusKey={errorFocusKey}
             breakpoints={breakpoints}
-            onBreakpointToggle={toggleBreakpoint}
+            onBreakpointToggle={examOn ? undefined : toggleBreakpoint}
+            noSuggestions={examOn}
             ariaLabel="Practice Code Editor"
             jumpToLine={jumpToLine}
             onJumpToLineConsumed={() => setJumpToLine(null)}
-            inlineError={checkHelp === 'test' && syntaxFix ? syntaxFix : errorInfo}
+            inlineError={examOn ? null : checkHelp === 'test' && syntaxFix ? syntaxFix : errorInfo}
             onFixApplied={(surface) => {
               if (checkHelp === 'test' && syntaxFix?.fix) {
                 captureFixApplied(
@@ -745,13 +860,14 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
             onInlineErrorDismissed={dismissErrorInfo}
             actionsRef={actionsRef}
             onHistoryChange={onHistoryChange}
-            historyScope={questionId}
+            // Its own undo history: Ctrl+Z must not bring the old answer into the exam.
+            historyScope={examOn ? `${questionId}:exam` : questionId}
             applyFixKey={applyFixKey}
           />
         </div>
 
         {/* Drag handle - desktop only */}
-        <div className="hidden lg:block shrink-0">
+        <div className={examOn ? 'hidden' : 'hidden lg:block shrink-0'}>
           <SplitDivider
             orientation="row"
             onDragStart={handleDragStart}
@@ -765,7 +881,7 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
         </div>
 
         {/* Output panel */}
-        <div className={`min-h-0 flex-col overflow-hidden ${mobileView === 'editor' ? 'hidden lg:flex' : 'flex'} flex-1`}>
+        <div className={`min-h-0 flex-col overflow-hidden ${examOn ? 'hidden' : mobileView === 'editor' ? 'hidden lg:flex' : 'flex'} flex-1`}>
           {/* Tab bar */}
           <div className="h-8 bg-surface border-b border-border flex items-center justify-between px-2 shrink-0">
             <div className="flex items-center gap-0.5">
@@ -846,7 +962,12 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
           ) : activeTab === 'trace' ? (
             <div className="flex-1 min-h-0 bg-background overflow-auto
               scrollbar-thin scrollbar-thumb-primary scrollbar-track-background scrollbar-thumb-rounded-full">
-              <TraceTable rows={traceRows} maxRows={maxTraceRows} isLive={isRunning || isStepping} />
+              <TraceTable
+                rows={traceRows}
+                maxRows={maxTraceRows}
+                isLive={isRunning || isStepping}
+                program={traceProgram(runInfo, entries, code, 'practice')}
+              />
             </div>
           ) : (
             <div className="flex-1 min-h-0 bg-background overflow-y-auto
@@ -855,7 +976,7 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
                 {renderResults()}
                 {/* Outside renderResults so a marking survives re-checks and shows before the first one. */}
                 {examMarking && authStatus !== 'loading' && (
-                  <div className="px-3 pb-3">
+                  <div className={markFirst ? 'order-first px-3 pt-3' : 'px-3 pb-3'}>
                     <ExamMarkingPanel
                       questionId={questionId}
                       code={code}
@@ -870,6 +991,8 @@ export default function PracticeWorkspace({ questionId, starterCode, savedCode, 
           )}
         </div>
       </div>
+
+      {examDialogs}
 
       {/* Reset confirm dialog */}
       <ConfirmDialog

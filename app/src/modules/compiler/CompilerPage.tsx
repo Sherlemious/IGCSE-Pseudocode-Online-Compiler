@@ -8,6 +8,7 @@ import {
   PanelRightOpen,
   PanelTopOpen,
   PanelBottomOpen,
+  PencilLine,
   Target,
   Undo2,
   Workflow,
@@ -46,7 +47,12 @@ import { shouldOfferSessionPass } from '@/modules/billing/paddle/passes';
 import { offerReturnPass } from '@/modules/onboarding/returnPassToast';
 import { suggestPlaygroundPractice } from '@/modules/practice/playgroundPractice';
 import { EditorQuestionOffer, EditorQuestionPanel } from '@/modules/practice/editorQuestion/EditorQuestionPanel';
-import { useEditorQuestion } from '@/modules/practice/editorQuestion/useEditorQuestion';
+import { inEditorQuestionTest, useEditorQuestion } from '@/modules/practice/editorQuestion/useEditorQuestion';
+import MistakeReviewCard from '@/modules/practice/mistakeReview/MistakeReviewCard';
+import { useMistakeReview } from '@/modules/practice/mistakeReview/useMistakeReview';
+import { startTracePractice } from './TraceTable';
+import { buildTraceQuiz } from './traceQuiz';
+import { traceProgram } from './tracePracticeDraft';
 import LearnFirstStart, { LEARN_FIRST_SEEN_KEY } from '@/modules/learn/LearnFirstStart';
 import { loadProgress } from '@/modules/learn/progress';
 import { takeHandedOffProgram } from '@/modules/learn/programHandoff';
@@ -621,6 +627,9 @@ const CompilerPage: React.FC = () => {
   }, []);
 
   const editorQuestion = useEditorQuestion(handleOpenFile);
+  const mistakeReview = useMistakeReview(
+    learnFirst === 'off' && authStatus !== 'loading' && session?.user?.role !== 'TEACHER',
+  );
   const onQuestionTab = editorQuestion.tabId !== null && activeTabId === editorQuestion.tabId;
 
   const handleCloseTab = useCallback(
@@ -829,6 +838,18 @@ const CompilerPage: React.FC = () => {
   // While a question is on offer or open, it is the next step.
   const showPostRunCta = finishedCleanly && !postRunCtaDismissed && !showQuestionOffer && !onQuestionTab;
 
+  const tracedProgram = traceProgram(runInfo, entries, activeTab.content, 'playground');
+  // Left out for people in the editor-question test: only its control half sees this
+  // row, so another choice in it would skew the comparison. The Trace tab has it too.
+  const canTraceByHand = useMemo(
+    () =>
+      showPostRunCta &&
+      runInfo.outcome === 'success' &&
+      !inEditorQuestionTest() &&
+      'quiz' in buildTraceQuiz(traceRows, runInfo.source),
+    [showPostRunCta, runInfo.outcome, runInfo.source, traceRows],
+  );
+
   useEffect(() => {
     if (showPostRunCta && !postRunCtaShownRef.current) {
       postRunCtaShownRef.current = true;
@@ -967,6 +988,8 @@ const CompilerPage: React.FC = () => {
             onApplyFix={() => setApplyFixKey((k) => k + 1)}
             traceRows={traceRows}
             maxTraceRows={maxTraceRows}
+            traceProgram={tracedProgram}
+            emptyExtra={mistakeReview.review ? <MistakeReviewCard state={mistakeReview} /> : undefined}
             activeTab={outputTab}
             onTabChange={handleOutputTabChange}
             pythonCode={pythonConversion.code}
@@ -1011,6 +1034,20 @@ const CompilerPage: React.FC = () => {
                     <Target className="h-3 w-3" />
                     Try a Practice question
                   </Link>
+                  {canTraceByHand && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        captureEvent('post_run_cta_clicked', { destination: 'trace', surface: 'playground' });
+                        startTracePractice(traceRows, tracedProgram, 'post_run');
+                        handleOutputTabChange('trace');
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-0.5 text-light-text hover:border-primary/40 transition-colors"
+                    >
+                      <PencilLine className="h-3 w-3 text-primary" />
+                      Trace it by hand
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

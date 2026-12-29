@@ -27,3 +27,9 @@ export const START_CARD_FLAG = 'start-card-choices';
  * Variants: `control` | `test`. A missing flag shows nothing.
  */
 export const EDITOR_QUESTION_FLAG = 'editor-question';
+
+/**
+ * On a later day, a short exercise for the mistake a student keeps making in the playground.
+ * Variants: `control` | `test`. A missing flag shows nothing.
+ */
+export const MISTAKE_REVIEW_FLAG = 'mistake-review';

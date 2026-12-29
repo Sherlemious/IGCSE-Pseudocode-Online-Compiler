@@ -1,10 +1,13 @@
 'use client';
 
 import React, { useMemo, useState, useEffect, useRef } from 'react';
-import { Table2, Copy, Check, AlertTriangle } from 'lucide-react';
+import { Table2, Copy, Check, AlertTriangle, PencilLine } from 'lucide-react';
 import type { TraceRow } from '@/modules/interpreter/core/types';
 import { examTraceTable, formatTraceVar, traceColumns } from '@/modules/compiler/traceTableModel';
 import { captureEvent } from '@/modules/interpreter/analytics';
+import { buildTraceQuiz } from './traceQuiz';
+import { newTraceDraft, readTraceDraft, saveTraceDraft, type TraceDraft, type TraceProgram } from './tracePracticeDraft';
+import TracePractice from './TracePractice';
 
 type TraceView = 'steps' | 'exam';
 const VIEW_KEY = 'trace_view';
@@ -23,6 +26,27 @@ interface TraceTableProps {
   /** True while the program is still running or being stepped — drives the
    *  "current row" cursor and follow-along auto-scroll. */
   isLive?: boolean;
+  /** Offers "Try it yourself" for this program. */
+  program?: TraceProgram;
+}
+
+/** Opens the exercise for a finished run. False, with the reason shown, when the program can't be traced by hand. */
+export function startTracePractice(rows: TraceRow[], program: TraceProgram, from: 'trace_tab' | 'post_run'): TraceDraft | string {
+  const built = buildTraceQuiz(rows, program.source);
+  if ('reason' in built) {
+    captureEvent('trace_practice_unavailable', { surface: program.surface, from });
+    return built.reason;
+  }
+  const draft = newTraceDraft(built.quiz);
+  saveTraceDraft(rows, draft);
+  captureEvent('trace_practice_started', {
+    surface: program.surface,
+    from,
+    columns: built.quiz.columns.length,
+    values: built.quiz.total,
+    truncated: built.quiz.truncated,
+  });
+  return draft;
 }
 
 /**
@@ -34,7 +58,13 @@ interface TraceTableProps {
  * pencilled-in answer, and while the program runs the latest row is marked as
  * the current step and scrolled into view.
  */
-const TraceTable: React.FC<TraceTableProps> = ({ rows, maxRows, isLive = false }) => {
+const TraceTable: React.FC<TraceTableProps> = ({ rows, maxRows, isLive = false, program }) => {
+  // The exercise belongs to one run: a new run brings new rows and closes it.
+  const [practice, setPractice] = useState<{ rows: TraceRow[]; draft: TraceDraft } | null>(() => {
+    const saved = readTraceDraft(rows);
+    return saved && { rows, draft: saved };
+  });
+  const [refusal, setRefusal] = useState<{ rows: TraceRow[]; reason: string } | null>(null);
   const [copied, setCopied] = useState(false);
   // 'steps' = one row per statement (debugger view); 'exam' = the Cambridge
   // mark-scheme layout. The server only ever renders the empty state, which
@@ -103,6 +133,27 @@ const TraceTable: React.FC<TraceTableProps> = ({ rows, maxRows, isLive = false }
     );
   }
 
+  if (program && practice?.rows === rows) {
+    return (
+      <TracePractice
+        rows={rows}
+        program={program}
+        initial={practice.draft}
+        onClose={() => {
+          saveTraceDraft(rows, null);
+          setPractice(null);
+        }}
+      />
+    );
+  }
+
+  const tryIt = () => {
+    if (!program) return;
+    const started = startTracePractice(rows, program, 'trace_tab');
+    if (typeof started === 'string') setRefusal({ rows, reason: started });
+    else setPractice({ rows, draft: started });
+  };
+
   const truncated = rows.length >= maxRows;
 
   // Ruling tones — faint grey lines that read as pencil rules on the dark sheet.
@@ -121,7 +172,18 @@ const TraceTable: React.FC<TraceTableProps> = ({ rows, maxRows, isLive = false }
           <span className="mono-label text-dark-text/45">dry run</span>
           <span className="text-dark-text/45 text-xs whitespace-nowrap">· {rows.length} steps</span>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {program?.finished && (
+            <button
+              type="button"
+              onClick={tryIt}
+              className="inline-flex items-center gap-1 rounded bg-primary px-2 py-1 font-sans text-[11px] font-semibold text-on-primary transition-colors hover:bg-primary/90"
+              title="Hide the values and fill the table in yourself, like in Paper 2"
+            >
+              <PencilLine className="h-3 w-3" aria-hidden="true" />
+              Try it yourself
+            </button>
+          )}
           <div role="group" aria-label="Trace table layout" className="flex rounded border border-dark-text/15 p-0.5">
             {(
               [
@@ -153,6 +215,12 @@ const TraceTable: React.FC<TraceTableProps> = ({ rows, maxRows, isLive = false }
           </button>
         </div>
       </div>
+
+      {refusal?.rows === rows && (
+        <p role="status" className="shrink-0 px-3 pt-2 font-sans text-xs text-warning">
+          {refusal.reason}
+        </p>
+      )}
 
       <div className="flex-1 min-h-0 overflow-auto px-3 pb-3 scrollbar-pretty">
         {exam ? (

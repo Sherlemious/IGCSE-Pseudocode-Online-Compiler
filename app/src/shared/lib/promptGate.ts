@@ -49,6 +49,15 @@ export function closePrompt(id: string, now = Date.now()): void {
   stamp(now);
 }
 
+/** Sent when something needs the screen to itself: a card that is already up closes. */
+export const PROMPTS_OFF_EVENT = 'prompts:off';
+
+/** Take the slot from whatever holds it, and keep it until `closePrompt(id)`. */
+export function silencePrompts(id: string): void {
+  openPrompt(id);
+  window.dispatchEvent(new Event(PROMPTS_OFF_EVENT));
+}
+
 /** Phone-sized window: a corner card there covers the editor or the output. */
 export function isPhoneViewport(): boolean {
   return typeof window !== 'undefined' && window.innerWidth < 768;

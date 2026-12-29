@@ -19,6 +19,7 @@ import {
   resolveOffendingLine,
 } from './errorMessages';
 import { rememberPlaygroundMistake } from './lastMistake';
+import { logMistake } from './mistakeLog';
 import { runNotices } from './runNotices';
 import {
   captureRun,
@@ -70,9 +71,11 @@ export interface RunInfo {
   unchanged: boolean;
   /** null while it is still running. */
   outcome: RunOutcome | null;
+  /** The program that ran, as it was in the editor. */
+  source: string;
 }
 
-const NO_RUN: RunInfo = { number: 0, unchanged: false, outcome: null };
+const NO_RUN: RunInfo = { number: 0, unchanged: false, outcome: null, source: '' };
 
 export function useInterpreter(runContext?: RunContext) {
   // Latest run-context, read by capture callbacks without re-creating them.
@@ -340,6 +343,8 @@ export function useInterpreter(runContext?: RunContext) {
         }
         if ((runContextRef.current?.feature ?? 'playground') === 'playground') {
           rememberPlaygroundMistake(category, m.primaryDetail);
+          // Pressing Run again on the same error is not making it twice.
+          if (!repeat) logMistake(category);
         }
         // The editor holds the raw text: the fix is stale once that line changes.
         if (fix) fix = { ...fix, original: m.rawSource.split('\n')[fix.line - 1] ?? fix.original };
@@ -426,7 +431,12 @@ export function useInterpreter(runContext?: RunContext) {
       const runtimeCtx = (line: number | null | undefined) => ({ lines: source.split('\n'), line });
       const prevRun = prevRunRef.current;
       const unchanged = prevRun?.rawSource === sourceCode;
-      setRunInfo((info) => ({ number: info.number + 1, unchanged: unchanged && info.number > 0, outcome: null }));
+      setRunInfo((info) => ({
+        number: info.number + 1,
+        unchanged: unchanged && info.number > 0,
+        outcome: null,
+        source: sourceCode,
+      }));
       runMetaRef.current = {
         startedAt: performance.now(),
         usedInput: false,
