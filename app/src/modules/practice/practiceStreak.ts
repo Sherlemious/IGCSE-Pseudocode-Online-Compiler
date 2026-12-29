@@ -52,6 +52,11 @@ function loadDays(): string[] {
   }
 }
 
+/** Days with a solve in this browser, ever (up to the history we keep). */
+export function countSolveDays(): number {
+  return loadDays().length;
+}
+
 export function readStreak(today: Date = new Date()): StreakState {
   return computeStreak(loadDays(), today);
 }

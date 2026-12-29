@@ -9,7 +9,7 @@ import { readPlaygroundMistake } from '@/modules/interpreter/lastMistake';
 import { DEFAULT_PRACTICE_TITLE, matchMistake } from './mistakeQuestions';
 import { PRACTICE_QUESTION_MATCH_FLAG, readPracticeVariant } from './practiceCoach';
 
-const SHOWN_KEY = 'playground_practice_shown';
+export const PLAYGROUND_PRACTICE_SHOWN_KEY = 'playground_practice_shown';
 const NUDGE = 'playground_practice';
 
 function forcedFromUrl(): boolean {
@@ -31,8 +31,8 @@ export function suggestPlaygroundPractice(): boolean {
   // On a phone the toast would cover the output; the "Next:" bar under it links to Practice too.
   if (!force && (isPhoneViewport() || !canShowPrompt())) return false;
   try {
-    if (!force && localStorage.getItem(SHOWN_KEY) === '1') return false;
-    if (!force) localStorage.setItem(SHOWN_KEY, '1');
+    if (!force && localStorage.getItem(PLAYGROUND_PRACTICE_SHOWN_KEY) === '1') return false;
+    if (!force) localStorage.setItem(PLAYGROUND_PRACTICE_SHOWN_KEY, '1');
   } catch {
     return false;
   }

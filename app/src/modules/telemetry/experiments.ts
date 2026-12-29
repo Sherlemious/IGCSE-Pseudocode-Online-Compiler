@@ -21,3 +21,9 @@ export const LEARN_FIRST_START_FLAG = 'learn-first-start';
  * A missing flag keeps control.
  */
 export const START_CARD_FLAG = 'start-card-choices';
+
+/**
+ * A question to solve inside the playground, offered after a new visitor's first clean run.
+ * Variants: `control` | `test`. A missing flag shows nothing.
+ */
+export const EDITOR_QUESTION_FLAG = 'editor-question';

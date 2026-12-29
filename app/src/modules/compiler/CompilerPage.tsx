@@ -45,6 +45,8 @@ import SaveProgramSheet from './SaveProgramSheet';
 import { shouldOfferSessionPass } from '@/modules/billing/paddle/passes';
 import { offerReturnPass } from '@/modules/onboarding/returnPassToast';
 import { suggestPlaygroundPractice } from '@/modules/practice/playgroundPractice';
+import { EditorQuestionOffer, EditorQuestionPanel } from '@/modules/practice/editorQuestion/EditorQuestionPanel';
+import { useEditorQuestion } from '@/modules/practice/editorQuestion/useEditorQuestion';
 import LearnFirstStart, { LEARN_FIRST_SEEN_KEY } from '@/modules/learn/LearnFirstStart';
 import { loadProgress } from '@/modules/learn/progress';
 import { takeHandedOffProgram } from '@/modules/learn/programHandoff';
@@ -618,6 +620,9 @@ const CompilerPage: React.FC = () => {
     setActiveTabId(tabId);
   }, []);
 
+  const editorQuestion = useEditorQuestion(handleOpenFile);
+  const onQuestionTab = editorQuestion.tabId !== null && activeTabId === editorQuestion.tabId;
+
   const handleCloseTab = useCallback(
     (tabId: string) => {
       if (tabId === 'main') return;
@@ -696,7 +701,7 @@ const CompilerPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [triggerFeedback]);
 
-  const offerAfterRun = () => {
+  const offerAfterRun = (questionOffered = editorQuestion.question !== null) => {
     if (learnFirst !== 'off') return;
     const eligible = shouldOfferSessionPass({
       role: authStatus === 'authenticated' ? session?.user?.role : null,
@@ -704,7 +709,8 @@ const CompilerPage: React.FC = () => {
       planExpiresAt: authStatus === 'authenticated' ? session?.user?.planExpiresAt : null,
     });
     if (offerReturnPass({ eligible, signedIn: authStatus === 'authenticated' })) return;
-    suggestPlaygroundPractice();
+    // The question under the output already points at practice.
+    if (!questionOffered) suggestPlaygroundPractice();
   };
 
   const saveSheetTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -767,8 +773,15 @@ const CompilerPage: React.FC = () => {
     // A tip means the program didn't do what they meant: a prompt would cover it,
     // so those wait for the next clean run.
     const cleanRun = outcome === 'success' && !lastRunHadNotice();
+    const questionOffered =
+      cleanRun &&
+      learnFirst === 'off' &&
+      session?.user?.role !== 'TEACHER' &&
+      editorQuestion.offerAfterCleanRun(activeTab.content);
     if (
       cleanRun &&
+      // Not while they are working on the question: it waits for a run of their own program.
+      !onQuestionTab &&
       authStatus !== 'authenticated' &&
       (forceSavePromptFromUrl() || !hasShownSavePrompt())
     ) {
@@ -784,7 +797,7 @@ const CompilerPage: React.FC = () => {
       // A return day's run asks for the May/June pass. The easy-question toast
       // keeps the first day. (The playground "start the Paper 2 Path" toast was
       // retired in Nov 2026: 0.8% clicked.)
-      offerAfterRun();
+      offerAfterRun(questionOffered);
     }
 
     // Track run count and trigger feedback survey after threshold
@@ -807,11 +820,14 @@ const CompilerPage: React.FC = () => {
     }
   }, []);
 
-  const showPostRunCta =
+  const finishedCleanly =
     !interpreterRunning &&
     entries.length > 0 &&
-    !entries.some((e) => e.kind === 'error' || e.kind === 'notice') &&
-    !postRunCtaDismissed;
+    !entries.some((e) => e.kind === 'error' || e.kind === 'notice');
+  const showQuestionOffer =
+    finishedCleanly && editorQuestion.question !== null && !editorQuestion.solved && !onQuestionTab;
+  // While a question is on offer or open, it is the next step.
+  const showPostRunCta = finishedCleanly && !postRunCtaDismissed && !showQuestionOffer && !onQuestionTab;
 
   useEffect(() => {
     if (showPostRunCta && !postRunCtaShownRef.current) {
@@ -973,7 +989,18 @@ const CompilerPage: React.FC = () => {
               window.location.assign('/flowchart?from=playground');
             }}
             postRunCta={
-              showPostRunCta ? (
+              showQuestionOffer && editorQuestion.question && editorQuestion.pickedBy ? (
+                <EditorQuestionOffer
+                  question={editorQuestion.question}
+                  pickedBy={editorQuestion.pickedBy}
+                  started={editorQuestion.started}
+                  onStart={() => {
+                    cancelPendingSaveSheet();
+                    editorQuestion.start();
+                  }}
+                  onDismiss={editorQuestion.dismiss}
+                />
+              ) : showPostRunCta ? (
                 <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border border-border/70 bg-surface/60 px-2.5 py-2 text-xs font-sans">
                   <span className="text-dark-text">Next:</span>
                   <Link
@@ -1013,6 +1040,21 @@ const CompilerPage: React.FC = () => {
               ) : null
             }
           />
+          {onQuestionTab && editorQuestion.question && (
+            <EditorQuestionPanel
+              question={editorQuestion.question}
+              solved={editorQuestion.solved}
+              checking={editorQuestion.checking}
+              result={editorQuestion.result}
+              checkError={editorQuestion.checkError}
+              canCheck={!interpreterRunning && activeTab.content.trim() !== ''}
+              onCheck={() => void editorQuestion.check(activeTab.content)}
+              onClose={() => {
+                editorQuestion.dismiss();
+                setActiveTabId('main');
+              }}
+            />
+          )}
         </div>
 
         {/* Collapsed-output rail — click to bring the terminal back */}
